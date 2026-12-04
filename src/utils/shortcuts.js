@@ -14,7 +14,7 @@ export const SHORTCUTS = [
   { group: "Results", keys: ["Mod", "O"], action: "Open a saved design", where: "Results pages." },
   { group: "Results", keys: ["Mod", "P"], action: "Download the PDF of the open tab", where: "Results pages (Overview = the full report)." },
   { group: "Go to", keys: ["G", "D"], action: "Dashboard", go: "/dashboard" },
-  { group: "Go to", keys: ["G", "N"], action: "New design (Quick Design)", go: "/quick-design" },
+  { group: "Go to", keys: ["G", "N"], action: "Quick Design", go: "/quick-design" },
   { group: "Go to", keys: ["G", "P"], action: "Projects", go: "/workspace/all/projects" },
   { group: "Go to", keys: ["G", "R"], action: "Reports", go: "/reports" },
   { group: "Go to", keys: ["G", "S"], action: "Saved designs", go: "/saved-designs" },

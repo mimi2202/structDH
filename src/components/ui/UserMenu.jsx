@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FiUser, FiSettings, FiLogOut } from 'react-icons/fi'
+import { FiUser, FiSettings, FiLogOut, FiShield, FiCompass } from 'react-icons/fi'
 import { useAuth } from '../../contexts/AuthContext'
 
 // Up to two initials from the name, else the first letter of the email.
@@ -30,7 +30,7 @@ export function Avatar({ user, size = 'md', className = '' }) {
   )
 }
 
-// Avatar button with the account menu: Profile, Settings, Sign out.
+// Avatar button with the account menu: Profile, Security, Settings, Sign out.
 export default function UserMenu({ size = 'lg' }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
@@ -83,9 +83,15 @@ export default function UserMenu({ size = 'lg' }) {
             <Link to="/profile" role="menuitem" className={item} onClick={() => setOpen(false)}>
               <FiUser /> <span>Profile</span>
             </Link>
+            <Link to="/security" role="menuitem" className={item} onClick={() => setOpen(false)}>
+              <FiShield /> <span>Security</span>
+            </Link>
             <Link to="/settings" role="menuitem" className={item} onClick={() => setOpen(false)}>
               <FiSettings /> <span>Settings</span>
             </Link>
+            <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); navigate('/dashboard', { state: { tour: true } }) }} data-take-tour>
+              <FiCompass /> <span>Take the tour</span>
+            </button>
           </div>
           <div className="py-1 border-t border-[#e5e7eb] dark:border-[#374151]">
             <button type="button" role="menuitem" onClick={signOut}

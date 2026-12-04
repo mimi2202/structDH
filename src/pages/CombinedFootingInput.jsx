@@ -37,7 +37,7 @@ const DEFAULTS = {
   column_x_mm: "300", column_y_mm: "300",
   concrete_grade: "C25/30", steel_grade: "B500", cover_mm: "50", bar_dia_mm: "12",
   soil_type: "Medium Dense Sand", allowable_bearing_kN_m2: "100",
-  project: "Residential Building", location: "Bangalore, India",
+  project: "", location: "",   // set from the project when designed in one; no sample place
   notes: "",
 };
 

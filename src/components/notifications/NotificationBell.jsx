@@ -9,6 +9,8 @@ import {
   FiUserPlus,
   FiShield,
   FiFolder,
+  FiMessageSquare,
+  FiAtSign,
 } from 'react-icons/fi'
 import { useNotifications } from '../../contexts/NotificationContext'
 import { useNavigate } from 'react-router-dom'
@@ -41,6 +43,12 @@ const NotificationBell = () => {
     switch (type) {
       case 'invite':
         return <FiUserPlus className="text-blue-500" />
+      case 'connect':
+        return <FiUserPlus className="text-emerald-500" />
+      case 'chat':
+        return <FiMessageSquare className="text-sky-500" />
+      case 'mention':
+        return <FiAtSign className="text-amber-500" />
       case 'transfer':
         return <FiShield className="text-purple-500" />
       case 'role':
@@ -66,18 +74,20 @@ const NotificationBell = () => {
     return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`
   }
 
-  // Invitations open the Organisations page (Accept / Decline there or below);
-  // everything else opens the organisation it is about.
+  // Organisation invitations open the Organisations page, Community ones My
+  // network (Accept / Decline there or below); everything else opens the
+  // organisation it is about.
   const handleNotificationClick = (notification) => {
     markAsRead(notification.id)
-    navigate(notification.type === 'invite' ? '/organisations' : `/workspace/${notification.workspace_id}`)
+    navigate(notification.link ? notification.link : notification.type === 'connect' ? '/community/network'
+      : notification.type === 'invite' ? '/organisations' : `/workspace/${notification.workspace_id}`)
     setIsOpen(false)
   }
 
   const accept = async (notification) => {
     const res = await acceptInvite(notification)
     setIsOpen(false)
-    if (res?.success) navigate(`/workspace/${res.orgId}`)
+    if (res?.success) navigate(res.to || (res.orgId ? `/workspace/${res.orgId}` : '/organisations'))
   }
 
   return (
@@ -180,6 +190,10 @@ const NotificationBell = () => {
               ))
             )}
           </div>
+          <button type="button" onClick={() => { setIsOpen(false); navigate('/notifications') }} data-all-notifications
+            className="block w-full border-t border-[#e5e7eb] px-4 py-2.5 text-center text-sm font-medium text-[#0A2F44] hover:bg-[#f3f4f6] dark:border-[#374151] dark:text-[#66a4c2] dark:hover:bg-[#374151]">
+            See all notifications
+          </button>
         </div>
       )}
     </div>

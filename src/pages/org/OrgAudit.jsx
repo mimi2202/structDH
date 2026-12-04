@@ -36,6 +36,9 @@ export default function OrgAudit({ org }) {
         <div className="w-44"><Dropdown value={kind} onChange={setKind} options={KINDS} className="!py-1 !text-xs" /></div>
         <Btn size="sm" onClick={exportCsv} disabled={!rows.length}><FiDownload /> CSV</Btn>
       </>}>
+      <p className="border-b border-[#e2e8f0] px-4 py-2 text-xs text-[#64748b] dark:border-[#334155] dark:text-[#94a3b8]">
+        Kept on the server. Each entry records the account that made the change, as the server saw it.
+      </p>
       {rows.length === 0 ? <Empty>No events</Empty> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px]">

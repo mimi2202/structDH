@@ -9,7 +9,8 @@ import AccountLayout from '../../components/layout/AccountLayout'
 import Dropdown from '../../components/Dropdown'
 import { useAuth } from '../../contexts/AuthContext'
 import { useWorkspace } from '../../contexts/WorkspaceContext'
-import { listAllDesigns, designRoute, designState, ELEMENTS } from '../../utils/savedDesigns'
+import { listAllDesigns, openDesign, loadDesignState, preloadStates, ELEMENTS } from '../../utils/savedDesigns'
+import useStoreRefresh from '../../utils/useStoreRefresh'
 import { reportPeople } from '../../utils/reportCover'
 import { getStatus, setStatus, STATUS } from '../../utils/reportStatus'
 import { reportOf, packageOrder, packageCoverHtml } from '../../utils/calcPackage'
@@ -79,10 +80,19 @@ export default function ReportsPage() {
   // May change the checking status: quick designs -> their owner; project
   // designs -> the project owner (personal) or Editor and above (organisation).
   const mayReview = (d) => {
+    if (d.server_id) return !!d.can_review   // the server's answer for its designs
     if (!d.project_id) return !d.owner_id || d.owner_id === user?.id
     const p = projectById[d.project_id]
     return p.workspace_id ? can(roleIn[p.workspace_id], 'project.edit') : (!p.owner_id || p.owner_id === user?.id)
   }
+
+  // designs kept on the server: fetch their reports (calc IDs, designer, the
+  // package's calculations); the page re-renders when they arrive
+  useStoreRefresh()
+  const missing = reports.filter((d) => d.server_id && !d.state).map((d) => d.id).join(',')
+  useEffect(() => {
+    if (missing) preloadStates(listAllDesigns().filter((d) => missing.split(',').includes(d.id)))
+  }, [missing])
 
   const counts = reports.reduce((c, d) => { c[getStatus(d).status] += 1; return c }, { draft: 0, checked: 0, issued: 0 })
 
@@ -95,7 +105,11 @@ export default function ReportsPage() {
   }, [printing])
 
   // PDF from the register = the design's full Overview report (as its results page downloads it)
-  const downloadOne = (d) => { setMsg({ tone: 'info', text: `Preparing the report for “${d.name}”…` }); setPdfDesign(d) }
+  const downloadOne = async (d) => {
+    setMsg({ tone: 'info', text: `Preparing the report for “${d.name}”…` })
+    try { await loadDesignState(d) } catch (e) { setMsg({ tone: 'error', text: `Could not load “${d.name}”: ${e.message}` }); return }
+    setPdfDesign(d)
+  }
 
   return (
     <AccountLayout title="Reports" subtitle="Calculation reports, checking status and calculation packages">
@@ -125,7 +139,7 @@ export default function ReportsPage() {
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
         {tab === 'register'
           ? <Register reports={reports} projects={projects} projectById={projectById} mayReview={mayReview}
-              onOpen={(d) => navigate(designRoute(d, d.element), { state: designState(d) })}
+              onOpen={async (d) => { const e = await openDesign(navigate, d); if (e) setMsg({ tone: 'error', text: e }) }}
               onDownload={downloadOne} onStatus={(d) => { setMsg(null); setStatusFor(d) }} busy={!!printing || !!pdfDesign} />
           : <PackageBuilder reports={reports} projects={projects} projectById={projectById}
               onDownload={(job) => setPrinting(job)} busy={!!printing} />}
@@ -184,9 +198,9 @@ function Register({ reports, projects, projectById, mayReview, onOpen, onDownloa
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px]">
+          <table className="w-full min-w-[760px]">
             <thead className="border-b border-[#e2e8f0] dark:border-[#334155] bg-[#f8fafc] dark:bg-[#172030]">
-              <tr><Th>Calc ID</Th><Th>Report</Th><Th>Project</Th><Th>Result</Th><Th>Designed by</Th><Th>Status</Th><Th>Saved</Th><Th className="text-right">Actions</Th></tr>
+              <tr><Th>Calc ID</Th><Th>Report</Th><Th>Project</Th><Th>Result</Th><Th className="hidden 2xl:table-cell">Designed by</Th><Th>Status</Th><Th className="hidden 2xl:table-cell">Saved</Th><Th className="text-right">Actions</Th></tr>
             </thead>
             <tbody className="divide-y divide-[#e2e8f0] dark:divide-[#334155]">
               {rows.map((d) => {
@@ -194,24 +208,25 @@ function Register({ reports, projects, projectById, mayReview, onOpen, onDownloa
                 const st = getStatus(d)
                 return (
                   <tr key={`${d.element}-${d.id}`} data-report={d.name} className="hover:bg-[#f8fafc] dark:hover:bg-[#172030]">
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-[#475569] dark:text-[#cbd5e1]">{people.calcId || '-'}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-[#475569] dark:text-[#cbd5e1]">{people.calcId || '-'}</td>
                     <td className="px-4 py-2.5">
                       <div className="text-sm font-medium text-[#0F172A] dark:text-white">{d.name}</div>
                       <div className="font-mono text-[11px] uppercase text-[#64748b] dark:text-[#94a3b8]">{ELEMENTS[d.element]?.label}{d.subtitle ? ` · ${d.subtitle}` : ''}</div>
+                      <div className="mt-0.5 text-xs text-[#64748b] dark:text-[#94a3b8] 2xl:hidden">{people.designer} · <span className="font-mono tabular-nums">{fmtTs(d.saved_at)}</span></div>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-[#0F172A] dark:text-white">{projectById[d.project_id]?.name || <span className="text-[#64748b]">Quick design</span>}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-sm text-[#0F172A] dark:text-white">{projectById[d.project_id]?.name || <span className="text-[#64748b]">Quick design</span>}</td>
                     <td className="px-4 py-2.5"><Result s={d.status} /></td>
-                    <td className="px-4 py-2.5 text-sm text-[#0F172A] dark:text-white">{people.designer}</td>
+                    <td className="hidden px-4 py-2.5 text-sm text-[#0F172A] dark:text-white 2xl:table-cell">{people.designer}</td>
                     <td className="px-4 py-2.5">
                       <StatusChip st={st} />
                       {st.checked_by && st.status !== 'draft' && <div className="mt-0.5 text-[11px] text-[#64748b]">by {st.checked_by}</div>}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-[#64748b] dark:text-[#94a3b8]">{fmtTs(d.saved_at)}</td>
+                    <td className="hidden whitespace-nowrap px-4 py-2.5 font-mono text-xs tabular-nums text-[#64748b] dark:text-[#94a3b8] 2xl:table-cell">{fmtTs(d.saved_at)}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1.5">
-                        <Btn size="sm" onClick={() => onOpen(d)}><FiExternalLink /> Open</Btn>
-                        <Btn size="sm" onClick={() => onDownload(d)} disabled={busy} aria-label="Download PDF"><FiDownload /> PDF</Btn>
-                        {mayReview(d) && <Btn size="sm" variant="primary" onClick={() => onStatus(d)}><FiCheckSquare /> Status</Btn>}
+                        <Btn size="sm" onClick={() => onOpen(d)} title="Open" aria-label="Open"><FiExternalLink /> <span className="hidden 2xl:inline">Open</span></Btn>
+                        <Btn size="sm" onClick={() => onDownload(d)} disabled={busy} title="Download PDF" aria-label="Download PDF"><FiDownload /> <span className="hidden 2xl:inline">PDF</span></Btn>
+                        {mayReview(d) && <Btn size="sm" variant="primary" onClick={() => onStatus(d)} title="Checking status" aria-label="Status"><FiCheckSquare /> <span className="hidden 2xl:inline">Status</span></Btn>}
                       </div>
                     </td>
                   </tr>
@@ -233,14 +248,19 @@ function StatusDialog({ design, user, onClose, onDone }) {
   const people = reportPeople(reportOf(design))
   const selfCheck = (design.owner_id && design.owner_id === user?.id) || (people.designer !== 'Not entered' && people.designer.toLowerCase().includes((person || '#').toLowerCase()))
 
-  const act = (action, text) => {
+  const [busy, setBusy] = useState(false)
+  // server designs: the server records it (and checks the role)
+  const act = async (action, text) => {
     if (action !== 'draft' && !person.trim()) { setError('Enter the name to record.'); return }
+    if (busy) return
+    setBusy(true)
     try {
-      setStatus(design, action, person.trim(), note.trim())
+      await setStatus(design, action, person.trim(), note.trim())
       onDone(text)
     } catch (e) {
       setError(e.message)
     }
+    setBusy(false)
   }
 
   return (

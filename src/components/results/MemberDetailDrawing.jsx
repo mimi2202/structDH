@@ -198,13 +198,23 @@ function Panel({ g, uid }) {
       <text x={x} y={y + 3} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={RED}>{mark}</text>
     </g>,
   );
+  // distribution (range) line: a thin line across one set of bars, a dot on each bar it labels
+  const rangeLine = (key, x1, y1, x2, y2, dots) => lines.push(
+    <g key={key}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={DIM} strokeWidth="0.9" />
+      {dots.map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r="2.6" fill={DIM} />)}
+    </g>,
+  );
   groups.forEach((gr, gi) => {
     if (gr.layer === "bottom" && gr.dir === "x") {
       [0.3, 0.5, 0.7].forEach((f, k) => lines.push(<line key={`bx${gi}${k}`} x1={X(0) - a / 2 + 2} y1={Y(g.ly_mm * f)} x2={X(g.lx_mm) + a / 2 - 2} y2={Y(g.ly_mm * f)} {...bar} />));
-      tag(`tbx${gi}`, X(g.lx_mm * 0.62), Y(g.ly_mm * 0.5), gr.mark);
+      // range line across this set only, clear of the other direction's bars; the mark sits on it
+      rangeLine(`rbx${gi}`, X(g.lx_mm * 0.2), Y(g.ly_mm * 0.3), X(g.lx_mm * 0.2), Y(g.ly_mm * 0.7), [0.3, 0.5, 0.7].map((f) => [X(g.lx_mm * 0.2), Y(g.ly_mm * f)]));
+      tag(`tbx${gi}`, X(g.lx_mm * 0.2), Y(g.ly_mm * 0.4), gr.mark);
     } else if (gr.layer === "bottom" && gr.dir === "y") {
       [0.35, 0.5, 0.65].forEach((f, k) => lines.push(<line key={`by${gi}${k}`} x1={X(g.lx_mm * f)} y1={Y(0) + (g.one_way ? 2 : -a / 2 + 2)} x2={X(g.lx_mm * f)} y2={Y(g.ly_mm) - (g.one_way ? 2 : -a / 2 + 2)} {...bar} />));
-      tag(`tby${gi}`, X(g.lx_mm * 0.5), Y(g.ly_mm * 0.3), gr.mark);
+      rangeLine(`rby${gi}`, X(g.lx_mm * 0.35), Y(g.ly_mm * 0.82), X(g.lx_mm * 0.65), Y(g.ly_mm * 0.82), [0.35, 0.5, 0.65].map((f) => [X(g.lx_mm * f), Y(g.ly_mm * 0.82)]));
+      tag(`tby${gi}`, X(g.lx_mm * 0.575), Y(g.ly_mm * 0.82), gr.mark);
     } else if (gr.layer === "top") {
       const reach = gr.reach * s;
       const isX = gr.dir === "x";
@@ -223,14 +233,20 @@ function Panel({ g, uid }) {
         }
       });
       // one corner each: x start top-left, y start top-right, x end bottom-right, y end bottom-left
-      const tx = isX ? (start ? X(0) + reach * 0.55 : X(g.lx_mm) - reach * 0.55) : (start ? X(g.lx_mm * 0.88) + 16 : X(g.lx_mm * 0.12) + 16);
-      const ty = isX ? (start ? Y(g.ly_mm * 0.12) - 12 : Y(g.ly_mm * 0.88) - 12) : (start ? Y(0) + reach * 0.55 : Y(g.ly_mm) - reach * 0.55);
+      // the tag sits beside its own bar, between where the other direction's top
+      // bar crosses it and the bar end, never on the crossing
+      const crossX = g.lx_mm * 0.12 * s, crossY = g.ly_mm * 0.12 * s;
+      const offX = Math.max((crossX + reach) / 2, crossX + 14);
+      const offY = Math.max((crossY + reach) / 2, crossY + 14);
+      const tx = isX ? (start ? X(0) + offX : X(g.lx_mm) - offX) : (start ? X(g.lx_mm * 0.88) + 16 : X(g.lx_mm * 0.12) + 16);
+      const ty = isX ? (start ? Y(g.ly_mm * 0.12) - 12 : Y(g.ly_mm * 0.88) - 12) : (start ? Y(0) + offY : Y(g.ly_mm) - offY);
       tag(`tt${gi}`, tx, ty, gr.mark);
     }
   });
+  const legend = groups.filter((gr, i) => groups.findIndex((x) => x.mark === gr.mark) === i);   // a mark once
   const legendX = x0 + W + outX + 24;
   const svgW = legendX + 300;
-  const svgH = Math.max(y0 + H + outY + 46, 60 + groups.length * 30);
+  const svgH = Math.max(y0 + H + outY + 46, 60 + legend.length * 30);
   return (
     <svg viewBox={`0 0 ${svgW} ${svgH}`} className={`w-full ${WRAP}`} role="img" aria-label="Slab plan">
       <text x={50} y={16} {...txt} fontWeight="700">PLAN</text>
@@ -242,12 +258,12 @@ function Panel({ g, uid }) {
       <VDim x={X(0) - a / 2 - 14} y1={Y(0)} y2={Y(g.ly_mm)} label={g.one_way ? `width ${Math.round(g.ly_mm)}` : `ly = ${Math.round(g.ly_mm)}`} />
       {/* legend: mark -> callout */}
       <text x={legendX} y={y0} {...txt} fontWeight="700">BARS</text>
-      {groups.map((gr, i) => (
+      {legend.map((gr, i) => (
         <g key={`lg${i}`}>
           <rect x={legendX} y={y0 + 12 + i * 30} width="22" height="14" rx="3" fill="white" stroke={RED} strokeWidth="1" />
           <text x={legendX + 11} y={y0 + 23 + i * 30} textAnchor="middle" fontSize="9.5" fontWeight="700" fill={RED}>{gr.mark}</text>
           <text x={legendX + 30} y={y0 + 23 + i * 30} {...txt} fontWeight="600">{gr.label}</text>
-          <text x={legendX + 30} y={y0 + 35 + i * 30} {...small}>{gr.layer === "bottom" ? `bottom, spanning ${gr.dir}` : `top, ${gr.dir} ${gr.edge} edge (${gr.fixed ? "continuous" : "discontinuous"})`}</text>
+          <text x={legendX + 30} y={y0 + 35 + i * 30} {...small}>{gr.layer === "bottom" ? `bottom, spanning ${gr.dir}` : `top, ${(gr.edges_with_mark || [gr.edge]).length > 1 ? `both ${gr.dir} edges` : `${gr.dir} ${gr.edge} edge`} (${gr.fixed ? "continuous" : "discontinuous"})`}</text>
         </g>
       ))}
       <text x={50} y={svgH - 6} {...small}>

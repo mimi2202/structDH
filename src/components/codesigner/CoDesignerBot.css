@@ -1,0 +1,73 @@
+/* Co-designer character (CoDesignerBot.jsx) */
+.cdb { position: relative; display: inline-block; flex-shrink: 0; line-height: 0; }
+.cdb svg { overflow: visible; }
+
+.cdb-shadow { fill: #0A2F44; opacity: 0.18; transform-box: fill-box; transform-origin: center; }
+.dark .cdb-shadow { fill: #000; opacity: 0.45; }
+.cdb-aura { opacity: 0; transition: opacity 0.4s; }
+.cdb-ring { fill: none; stroke: #66a4c2; stroke-width: 1.6; opacity: 0.45; }
+.cdb-ring-front { opacity: 0.9; stroke-width: 1.8; }
+.cdb-stem { stroke: #3f7f9f; stroke-width: 2.4; stroke-linecap: round; }
+.cdb-tip { fill: #8fd0ea; }
+.cdb-ear { fill: #123f58; }
+.cdb-edge { fill: none; stroke: #a9d3e6; stroke-opacity: 0.35; stroke-width: 1.2; }
+.cdb-eye { fill: #a6e0f5; filter: drop-shadow(0 0 3px rgba(143, 208, 234, 0.9)); }
+.cdb-mouth { fill: #66a4c2; opacity: 0.55; }
+.cdb-node { fill: #c9eefa; filter: drop-shadow(0 0 3px rgba(143, 208, 234, 1)); offset-rotate: 0deg; }
+
+.cdb-float, .cdb-blink, .cdb-eyes, .cdb-tip { transform-box: fill-box; transform-origin: center; }
+
+/* idle: slow hover, blink every few seconds, node orbits slowly */
+.cdb-float { animation: cdb-hover 4.2s ease-in-out infinite; }
+.cdb-shadow { animation: cdb-shadow 4.2s ease-in-out infinite; }
+.cdb-blink { animation: cdb-blink 5.5s infinite; }
+.cdb-tip { animation: cdb-pulse 2.8s ease-in-out infinite; }
+.cdb-node { animation: cdb-orbit 7s linear infinite; }
+
+/* thinking: eyes scan, faster orbit and antenna, soft aura */
+.cdb-thinking .cdb-eyes { animation: cdb-scan 1.8s ease-in-out infinite; }
+.cdb-thinking .cdb-node { animation-duration: 2.2s; }
+.cdb-thinking .cdb-tip { animation-duration: 0.9s; }
+.cdb-thinking .cdb-aura { opacity: 1; animation: cdb-aura 1.8s ease-in-out infinite; }
+.cdb-thinking .cdb-mouth { animation: cdb-talk 0.9s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+
+/* still: small avatars in a thread; keep only the blink */
+.cdb-still .cdb-float, .cdb-still .cdb-shadow { animation: none; }
+.cdb-still .cdb-node { animation: none; opacity: 0; }
+.cdb-still .cdb-shadow { opacity: 0; }
+
+@keyframes cdb-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes cdb-shadow { 0%, 100% { transform: scaleX(1); opacity: 0.2; } 50% { transform: scaleX(0.78); opacity: 0.1; } }
+@keyframes cdb-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.12); } }
+@keyframes cdb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes cdb-scan { 0%, 100% { transform: translateX(-5px); } 50% { transform: translateX(5px); } }
+@keyframes cdb-aura { 0%, 100% { transform: scale(0.92); opacity: 0.7; } 50% { transform: scale(1.04); opacity: 1; } }
+@keyframes cdb-talk { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(0.45); } }
+/* front half (0-50 %) visible, back half hidden behind the head */
+@keyframes cdb-orbit {
+  0% { offset-distance: 0%; opacity: 1; }
+  48% { opacity: 1; }
+  53% { opacity: 0; }
+  97% { opacity: 0; }
+  100% { offset-distance: 100%; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cdb *, .cdb { animation: none !important; }
+  .cdb-node { opacity: 1; }
+}
+
+/* "thinking" text shimmer used next to the bot */
+.cdb-shimmer {
+  background: linear-gradient(90deg, #64748b 0%, #64748b 40%, #0A2F44 50%, #64748b 60%, #64748b 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: cdb-shimmer 2.2s linear infinite;
+}
+.dark .cdb-shimmer { background-image: linear-gradient(90deg, #94a3b8 0%, #94a3b8 40%, #bfe3f2 50%, #94a3b8 60%, #94a3b8 100%); }
+@keyframes cdb-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .cdb-shimmer { animation: none; color: #64748b; background: none; } }
+
+/* chat surface: faint drafting-dot grid behind the thread */
+.cd-thread-bg { background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px); background-size: 22px 22px; }
+.dark .cd-thread-bg { background-image: radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px); }

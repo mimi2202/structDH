@@ -12,6 +12,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useWorkspace } from '../../contexts/WorkspaceContext'
 import { PERSONAL_WS, ALL_WS, projectWsId } from '../../utils/projects'
 import { listForProject, assignToProject } from '../../utils/savedDesigns'
+import useStoreRefresh from '../../utils/useStoreRefresh'
 import { can } from '../../utils/orgRbac'
 import { Panel, Btn, Field, TextInput, Notice, Modal, Th, Empty, ConfirmLabel } from '../org/orgUi'
 import { fmtDate } from '../org/orgFormat'
@@ -45,6 +46,7 @@ export default function ProjectsPage() {
   const { workspaceId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  useStoreRefresh()   // re-render when a server sync brings changes
   const { workspaces, listUserProjects, deleteProject, updateProject } = useWorkspace()
   const [q, setQ] = useState('')
   const [type, setType] = useState('all')
@@ -65,8 +67,10 @@ export default function ProjectsPage() {
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
 
   // Personal projects: their owner. Organisation projects: by role there.
-  const mayDelete = (p) => (p.workspace_id ? can(roleIn[p.workspace_id], 'project.delete') : (!p.owner_id || p.owner_id === user?.id))
-  const mayEdit = (p) => (p.workspace_id ? can(roleIn[p.workspace_id], 'project.edit') : (!p.owner_id || p.owner_id === user?.id))
+  const ownsP = (p) => !p.owner_id || p.owner_id === user?.id
+  // server projects carry the API's answer; browser-only ones: its owner, or the organisation's Owner
+  const mayDelete = (p) => (p.server_id ? !!p.can_delete : (ownsP(p) || (!!p.workspace_id && can(roleIn[p.workspace_id], 'project.delete'))))
+  const mayEdit = (p) => (p.external ? !!p.can_edit : p.workspace_id ? can(roleIn[p.workspace_id], 'project.edit') : (!p.owner_id || p.owner_id === user?.id))
 
   const scopeOptions = [
     { value: ALL_WS, label: 'All projects' },
@@ -136,7 +140,7 @@ export default function ProjectsPage() {
                           <Link to={`/workspace/${ws}/projects/${p.id}/design`} className="text-sm font-semibold text-[#0A2F44] dark:text-[#66a4c2] hover:underline">{p.name}</Link>
                           <div className="text-xs text-[#64748b] dark:text-[#94a3b8]">{p.location || 'No location'}</div>
                         </td>
-                        <td className="px-4 py-3 text-sm text-[#0F172A] dark:text-white">{p.organisation_name || <span className="text-[#64748b] dark:text-[#94a3b8]">Personal</span>}</td>
+                        <td className="px-4 py-3 text-sm text-[#0F172A] dark:text-white">{p.organisation_name || <span className="text-[#64748b] dark:text-[#94a3b8]">Personal</span>}{p.external && <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-violet-700 dark:text-violet-300">External · {p.project_role}</span>}</td>
                         <td className="px-4 py-3 font-mono text-xs uppercase text-[#475569] dark:text-[#cbd5e1]">{p.project_type || '-'}</td>
                         <td className="px-4 py-3 text-right font-mono text-sm tabular-nums text-[#0F172A] dark:text-white">
                           {p.designs.length}
@@ -173,8 +177,9 @@ export default function ProjectsPage() {
           onConfirm={async () => {
             const designs = listForProject(deleting.id)
             const res = await deleteProject(deleting.id)
-            // only once the project is gone: its designs go back to Quick Design
-            if (res.success) designs.forEach((d) => assignToProject(d.element, d.id, null))
+            // only once the project is gone: its browser designs go back to Quick
+            // Design (server ones were copied back by deleteProject)
+            if (res.success) for (const d of designs.filter((x) => !x.server_id)) await assignToProject(d.element, d.id, null)
             setDeleting(null)
             setVersion((v) => v + 1)
             setMsg(res.success

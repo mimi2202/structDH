@@ -1,7 +1,13 @@
 // src/services/api.js
 import { recordDesign } from '../utils/activity';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+export const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+
+// Shown when the design server does not answer (on the live site it sleeps
+// when unused and takes up to a minute to wake).
+export const ENGINE_UNREACHABLE = /^https?:\/\/(localhost|127\.0\.0\.1)/.test(API_BASE)
+  ? `Cannot reach the design engine. Make sure the backend is running at ${API_BASE}.`
+  : 'The design server did not answer. It may be waking up after a quiet period: wait a minute and press Design again. If it keeps failing, check your internet connection.';
 
 // Every design request goes through this, so each successful calculation is
 // counted once in the dashboard's activity heatmap and streak.
@@ -9,6 +15,15 @@ async function designFetch(url, options) {
   const res = await fetch(url, options);
   if (res.ok) recordDesign();
   return res;
+}
+
+// Main-bar spacing box -> request value: null (engine chooses) unless the
+// "Let the engine choose the spacing" tick is off and a spacing is entered.
+// `auto` undefined (older drafts) counts as ticked.
+function spacingValue(auto, v) {
+  if (auto !== false) return null;
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 // FastAPI/Pydantic validation errors come back as
@@ -96,6 +111,9 @@ export const slabAPI = {
       // the chosen bar only (no silent fallback); auto_bars lets the engine choose
       bar_diameters: [parseInt(formData.mainBarDia) || 12],
       auto_bars: !!formData.autoBars,
+      // main-bar spacing: null = the engine chooses; a number is used as entered
+      bottom_spacing_mm: spacingValue(formData.autoSpacing, formData.bottomSpacing),
+      top_spacing_mm: spacingValue(formData.autoSpacing, formData.topSpacing),
       use_ai: false,
       region: "UK", // cost-rate table only (cost is not shown)
       building_use: formData.buildingUse || "office",
@@ -336,6 +354,9 @@ export const continuousSlabAPI = {
       // so the engine always tried 10 mm first); auto_bars lets the engine choose
       bar_diameters: [parseInt(form.mainBarDia) || 12],
       auto_bars: !!form.autoBars,
+      // main-bar spacing: null = the engine chooses; a number is used as entered
+      bottom_spacing_mm: spacingValue(form.autoSpacing, form.bottomSpacing),
+      top_spacing_mm: spacingValue(form.autoSpacing, form.topSpacing),
       cover_tolerance: parseFloat(form.coverTolerance) || 5,
       // detailing / bar schedule: slab width across the spans (1000 = per metre strip)
       slab_width_mm: parseFloat(form.slabWidth) || 1000,

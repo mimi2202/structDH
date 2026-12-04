@@ -216,7 +216,8 @@ def _calculate_beam_design(request: BeamDesignRequest) -> BeamDesignResult:
     n_bar, dia = int(fl["bars"].split("Y")[0]), int(fl["bars"].split("Y")[1])
     comp_dia = min(request.bar_diameters)
     comp_area = 2 * PI / 4 * comp_dia ** 2
-    link_spacing = int(round(sh["s_max_mm"] if act["VEd_kN"] * 1000 <= v_rdc_kN * 1000 else min(sh["s_req_mm"], sh["s_max_mm"])))
+    # Round DOWN: rounding s_req 199.5 up to 200 left V_Rd,s just below V_Ed.
+    link_spacing = int(math.floor(sh["s_max_mm"] if act["VEd_kN"] * 1000 <= v_rdc_kN * 1000 else min(sh["s_req_mm"], sh["s_max_mm"])))
     link_spacing = max(75, (link_spacing // 25) * 25)
 
     # ---- SLS: crack width (simplified EC2 7.3.4) -- beam-specific, no

@@ -201,7 +201,9 @@ def design_ss_beam(d: BeamInput) -> dict:
     shear_ok = VEd <= VRdc
     z_sh = 0.9 * d_eff
     fywd = (0.95 * d.fyk) if is_bs else (d.fyk / d.gamma_s)
-    Asw = 2 * area_bar(10)
+    # 2-leg links of the diameter the beam is built with (was always 2 x Y10 =
+    # 157 mm2 while the summary and drawing used d.link_dia_mm: unconservative for Y8).
+    Asw = 2 * area_bar(d.link_dia_mm)
     s_req = Asw * z_sh * fywd / (VEd * 1000) if VEd > 0 else 0
 
     # --- 8. deflection: EC2 §7.4.2 span/effective-depth ratio (two-stage) ---
@@ -334,7 +336,7 @@ def design_ss_beam(d: BeamInput) -> dict:
         R2("v_min", f"0.035 x k^1.5 x sqrt(fck) = 0.035 x {k:.3f}^1.5 x sqrt({d.fck:.0f})", f"{vmin:.3f} MPa") if not is_bs else R2("-", "-", "-"),
         R2("VRd,c", "max(main term, v_min) x bw x d", f"VRd,c = {VRdc:.3f} kN"),
         R2("Verdict", f"VEd {VEd:.1f} vs VRd,c {VRdc:.1f}", "OK (min links)" if shear_ok else "links required"),
-        R2("Link design (2-leg Y10)", f"s = Asw z fywd/(VEd x 1000) = {Asw:.1f} x {z_sh:.1f} x {fywd:.1f}/({VEd:.3f} x 1000)" if not shear_ok else "minimum links govern", f"s_req = {s_req:.1f} mm" if not shear_ok else f"s_max = {s_max:.0f} mm"),
+        R2(f"Link design (2-leg Y{d.link_dia_mm:.0f})", f"s = Asw z fywd/(VEd x 1000) = {Asw:.1f} x {z_sh:.1f} x {fywd:.1f}/({VEd:.3f} x 1000)" if not shear_ok else "minimum links govern", f"s_req = {s_req:.1f} mm" if not shear_ok else f"s_max = {s_max:.0f} mm"),
     ]})
 
     report.append({"section": "10. Deflection (EC2 Cl.7.4.2, two-stage)", "rows": [

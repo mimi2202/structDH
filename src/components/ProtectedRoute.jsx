@@ -1,9 +1,10 @@
 import React from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth()
+  const location = useLocation()
 
   // Show loading state
   if (loading) {
@@ -19,9 +20,9 @@ const ProtectedRoute = ({ children }) => {
     )
   }
 
-  // With mock data, user is always logged in, but keep this for when backend is ready
+  // Signed out: sign in first, then come back here (e.g. a "View invitation" email link)
   if (!user) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
 
   return children

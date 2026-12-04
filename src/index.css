@@ -101,3 +101,17 @@
   color: #94a3b8;
 }
 
+
+/* Scrollbars (whole app): thin, app colours, transparent track, shown only
+   while that area scrolls (utils/scrollbars.js toggles .is-scrolling). */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+*.is-scrolling { scrollbar-color: rgba(10, 47, 68, 0.45) transparent; }
+.dark *.is-scrolling, html.dark.is-scrolling { scrollbar-color: rgba(102, 164, 194, 0.55) transparent; }
+/* browsers that only know the -webkit- form (older Safari) */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 8px; }
+  .is-scrolling::-webkit-scrollbar-thumb { background: rgba(10, 47, 68, 0.45); }
+  .dark .is-scrolling::-webkit-scrollbar-thumb { background: rgba(102, 164, 194, 0.55); }
+}

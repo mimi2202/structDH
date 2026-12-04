@@ -1,36 +1,22 @@
 // src/services/chatService.js
 //
-// ┌──────────────────────────────────────────────────────────────────────────┐
-// │ DEMO ADAPTER. Messages live in this browser's localStorage and reach     │
-// │ other tabs of the same browser through BroadcastChannel. Nothing goes to │
-// │ a server. To make chat real, re-implement the functions below against    │
-// │ the backend and keep their names, arguments and return shapes; the UI    │
-// │ (components/chat/ProjectChat.jsx, ChatBubble.jsx) only talks to this     │
-// │ module.                                                                  │
-// └──────────────────────────────────────────────────────────────────────────┘
+// Project chat. Projects kept on the server ("sp-<id>", utils/projectStore.js)
+// use the API (apps/projects/app_chat.py): channels, messages, resolved state
+// and read markers live there, so every member of the project sees them. New
+// messages arrive by polling (subscribe() fires every few seconds while a chat
+// is open). Browser-only projects keep the old local demo store (localStorage
+// + BroadcastChannel between tabs of one browser).
 //
-// Data shapes
+// Data shapes (both stores)
 //   Channel  { id, project_id, kind: 'general' | 'design', name,
-//              design_ref: { element, id, name } | null,   // kind 'design'
-//              resolved: boolean,                          // design threads
-//              created_at, last_message_at }
-//   Message  { id, channel_id, author: { id, name, email }, body,
-//              mentions: [userId], created_at, edited_at: null,
-//              system: boolean }                           // e.g. "resolved"
+//              design_ref: { element, id, name } | null, resolved, created_at, last_message_at }
+//   Message  { id, channel_id, author: { id, name, email }, body, mentions: [userId],
+//              created_at, edited_at: null, system }
+// Server channel ids are "sc-<id>"; user ids are the app's ("user_srv_<n>", or
+// the signed-in user's own id), mapped to and from server user ids here.
 //
-// Suggested backend (what the real adapter would call)
-//   GET    /api/projects/:projectId/channels                -> Channel[]
-//   POST   /api/projects/:projectId/channels                -> Channel   body { kind, name, design_ref }
-//   PATCH  /api/channels/:channelId                         -> Channel   body { resolved }
-//   GET    /api/channels/:channelId/messages?before=&limit= -> Message[] (oldest first)
-//   POST   /api/channels/:channelId/messages                -> Message   body { body, mentions }
-//   POST   /api/channels/:channelId/read                    -> { last_read_at }
-//   GET    /api/projects/:projectId/unread                  -> { [channelId]: count }
-//   WS     /ws/projects/:projectId  events: message.created, channel.created, channel.updated
-// Authorisation: anyone who can see the project (organisation member, or the
-// owner of a personal project) can read and post; the server must check it.
-//
-// All functions are async so the real adapter can drop in unchanged.
+// All functions are async; the UI (components/chat/ProjectChat.jsx) only talks to this module.
+import { request, getTokens, tokenUserId } from './accountsApi';
 
 const K = { channels: 'chat_channels', messages: 'chat_messages', reads: 'chat_reads' };
 const BUS = 'sdh-chat';
@@ -65,7 +51,7 @@ async function ensureGeneral(projectId) {
 }
 
 /** Channels of a project: General first, then design threads (open before resolved, newest activity first). */
-export async function listChannels(projectId) {
+async function local_listChannels(projectId) {
   await ensureGeneral(projectId);
   return read(K.channels, [])
     .filter((c) => c.project_id === projectId)
@@ -74,7 +60,7 @@ export async function listChannels(projectId) {
 }
 
 /** The review thread for one saved design, created if missing. design = { element, id, name } */
-export async function openDesignThread(projectId, design) {
+async function local_openDesignThread(projectId, design) {
   const all = read(K.channels, []);
   let ch = all.find((c) => c.project_id === projectId && c.kind === 'design' && c.design_ref?.id === design.id && c.design_ref?.element === design.element);
   if (!ch) {
@@ -86,12 +72,12 @@ export async function openDesignThread(projectId, design) {
 }
 
 /** Messages of a channel, oldest first. */
-export async function listMessages(channelId) {
+async function local_listMessages(channelId) {
   return (read(K.messages, {})[channelId] || []);
 }
 
 /** Post a message. author = { id, name, email }. Returns the Message. */
-export async function sendMessage(channelId, author, body, mentions = []) {
+async function local_sendMessage(channelId, author, body, mentions = []) {
   const text = String(body || '').trim();
   if (!text) throw new Error('Empty message');
   const msg = { id: uid('msg'), channel_id: channelId, author: { id: author.id, name: author.name || author.email, email: author.email || '' }, body: text, mentions, created_at: now(), edited_at: null, system: false };
@@ -104,7 +90,7 @@ export async function sendMessage(channelId, author, body, mentions = []) {
 }
 
 /** Mark a design thread resolved / reopened (adds a system message). */
-export async function setResolved(channelId, resolved, author) {
+async function local_setResolved(channelId, resolved, author) {
   let updated = null;
   write(K.channels, read(K.channels, []).map((c) => (c.id === channelId ? (updated = { ...c, resolved }) : c)));
   const all = read(K.messages, {});
@@ -117,7 +103,7 @@ export async function setResolved(channelId, resolved, author) {
 }
 
 /** Record that userId has read the channel up to now. */
-export async function markRead(channelId, userId) {
+async function local_markRead(channelId, userId) {
   const all = read(K.reads, {});
   all[`${userId}:${channelId}`] = now();
   write(K.reads, all);
@@ -125,7 +111,7 @@ export async function markRead(channelId, userId) {
 }
 
 /** Unread messages per channel for a user: { [channelId]: count } (own messages never count). */
-export async function unreadCounts(projectId, userId) {
+async function local_unreadCounts(projectId, userId) {
   const reads = read(K.reads, {});
   const msgs = read(K.messages, {});
   const out = {};
@@ -137,11 +123,117 @@ export async function unreadCounts(projectId, userId) {
 }
 
 /** Live updates. fn(event) for message.created / channel.created / channel.updated / read. Returns unsubscribe. */
-export function subscribe(fn) {
+function local_subscribe(fn) {
   listeners.add(fn);
   const onStorage = (e) => { if (e.key && e.key.startsWith('chat_')) fn({ type: 'storage' }); };
   window.addEventListener('storage', onStorage);
   return () => { listeners.delete(fn); window.removeEventListener('storage', onStorage); };
 }
 
-export const IS_DEMO = true;
+
+// ------------------------------------------------------------------ server
+const isServerProject = (projectId) => typeof projectId === 'string' && projectId.startsWith('sp-');
+/** Fired after a discussion channel is marked read (NotificationContext). */
+export const CHAT_READ_EVENT = 'chat-read';
+const isServerChannel = (channelId) => typeof channelId === 'string' && channelId.startsWith('sc-');
+const pid = (projectId) => projectId.slice(3);
+const cid = (channelId) => channelId.slice(3);
+const myServerId = () => tokenUserId(getTokens()?.access);
+const myAppId = () => {
+  try { return JSON.parse(localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user'))?.id || null; } catch { return null; }
+};
+const toApp = (serverId) => (serverId == null ? null : String(serverId) === String(myServerId()) ? myAppId() : `user_srv_${serverId}`);
+const toServer = (appId) => (appId === myAppId() ? Number(myServerId()) : /^user_srv_\d+$/.test(String(appId)) ? Number(String(appId).slice(9)) : null);
+
+const channelFrom = (c) => ({
+  ...c, id: `sc-${c.id}`, project_id: `sp-${c.project_id}`,
+  design_ref: c.design_ref ? { element: c.design_ref.element, id: c.design_ref.id, name: c.design_ref.name } : null,
+});
+const photos = new Map();   // server user id -> profile photo (community profile), from message lists
+const messageFrom = (m) => ({
+  id: `sm-${m.id}`, channel_id: `sc-${m.channel_id}`,
+  author: { id: toApp(m.author?.id), name: m.author?.name || 'Former member', email: '', avatar: photos.get(String(m.author?.id)) || null },
+  body: m.body, mentions: (m.mentions || []).map(toApp), created_at: m.created_at, edited_at: null, system: !!m.system,
+});
+const sortChannels = (list) => list.sort((a, b) => (a.kind === 'general' ? -1 : b.kind === 'general' ? 1
+  : (a.resolved - b.resolved) || String(b.last_message_at || b.created_at).localeCompare(String(a.last_message_at || a.created_at))));
+
+const lastMarked = new Map();   // channel -> newest message id already marked read (no repeat POSTs while polling)
+const newest = new Map();       // channel -> newest message id seen
+
+/** Channels of a project: General first, then design threads (open before resolved, newest activity first). */
+export async function listChannels(projectId) {
+  if (!isServerProject(projectId)) return local_listChannels(projectId);
+  const { channels } = await request(`/api/projects/app/${pid(projectId)}/chat/channels/`);
+  return sortChannels(channels.map(channelFrom));
+}
+
+/** The review thread for one saved design, created if missing. design = { element, id, name } */
+export async function openDesignThread(projectId, design) {
+  if (!isServerProject(projectId)) return local_openDesignThread(projectId, design);
+  const c = await request(`/api/projects/app/${pid(projectId)}/chat/channels/`, { method: 'POST', body: { design_element: design.element, design_ref: String(design.id), name: design.name } });
+  emit({ type: 'channel.created' });
+  return channelFrom(c);
+}
+
+/** Messages of a channel, oldest first. */
+export async function listMessages(channelId) {
+  if (!isServerChannel(channelId)) return local_listMessages(channelId);
+  const { messages, people } = await request(`/api/projects/app/chat/channels/${cid(channelId)}/messages/`);
+  for (const [id, photo] of Object.entries(people || {})) photos.set(String(id), photo);
+  if (messages.length) newest.set(channelId, messages[messages.length - 1].id);
+  return messages.map(messageFrom);
+}
+
+/** Post a message. author = { id, name, email }. Returns the Message. */
+export async function sendMessage(channelId, author, body, mentions = []) {
+  if (!isServerChannel(channelId)) return local_sendMessage(channelId, author, body, mentions);
+  const text = String(body || '').trim();
+  if (!text) throw new Error('Empty message');
+  const m = await request(`/api/projects/app/chat/channels/${cid(channelId)}/messages/`, {
+    method: 'POST', body: { body: text, mentions: mentions.map(toServer).filter((x) => x != null) },
+  });
+  newest.set(channelId, m.id); lastMarked.set(channelId, m.id);   // sending marks the channel read on the server
+  const msg = messageFrom(m);
+  emit({ type: 'message.created', message: msg });
+  return msg;
+}
+
+/** Mark a design thread resolved / reopened (the server adds a system message). */
+export async function setResolved(channelId, resolved, author) {
+  if (!isServerChannel(channelId)) return local_setResolved(channelId, resolved, author);
+  const c = channelFrom(await request(`/api/projects/app/chat/channels/${cid(channelId)}/`, { method: 'PATCH', body: { resolved } }));
+  emit({ type: 'channel.updated', channel: c });
+  emit({ type: 'message.created', message: { channel_id: channelId } });
+  return c;
+}
+
+/** Record that the user has read the channel up to now. */
+export async function markRead(channelId, userId) {
+  if (!isServerChannel(channelId)) return local_markRead(channelId, userId);
+  const top = newest.get(channelId);
+  if (top != null && lastMarked.get(channelId) === top) return;
+  await request(`/api/projects/app/chat/channels/${cid(channelId)}/read/`, { method: 'POST' });
+  lastMarked.set(channelId, top);
+  emit({ type: 'read', channel_id: channelId, user_id: userId });
+  window.dispatchEvent(new Event(CHAT_READ_EVENT));   // the notification bell re-reads
+}
+
+/** Unread messages per channel for a user: { [channelId]: count } (own messages never count). */
+export async function unreadCounts(projectId, userId) {
+  if (!isServerProject(projectId)) return local_unreadCounts(projectId, userId);
+  const { channels } = await request(`/api/projects/app/${pid(projectId)}/chat/channels/`);
+  return Object.fromEntries(channels.map((c) => [`sc-${c.id}`, c.unread || 0]));
+}
+
+const POLL_MS = 4000;
+/** Updates. fn(event) for message.created / channel.created / channel.updated / read, and
+ *  { type: 'storage' } every few seconds (server chats are polled; listeners re-read). */
+export function subscribe(fn) {
+  const off = local_subscribe(fn);
+  const timer = setInterval(() => { if (document.visibilityState !== 'hidden') fn({ type: 'storage' }); }, POLL_MS);
+  return () => { off(); clearInterval(timer); };
+}
+
+/** true when this project's chat is the local demo (browser-only project). */
+export const isDemo = (projectId) => !isServerProject(projectId);

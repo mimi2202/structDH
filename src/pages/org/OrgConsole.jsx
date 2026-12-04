@@ -1,7 +1,7 @@
 // /workspace/:workspaceId  — one organisation: overview, members, roles and
 // permissions, projects, audit log, settings (?tab=...). Everything shown and
 // every action is limited by the signed-in user's role (utils/orgRbac.js).
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { FiPlus, FiExternalLink, FiLock, FiCheck, FiMinus } from 'react-icons/fi'
 import AccountLayout from '../../components/layout/AccountLayout'
@@ -51,8 +51,16 @@ export default function OrgConsole({ initialTab }) {
   const { workspaces, refreshWorkspaces, listUserProjects } = useWorkspace()
   const [, setVersion] = useState(0)
 
-  // Re-read after every change (the store is synchronous localStorage).
+  // Re-read after every change and whenever the browser copy is refreshed
+  // from the server; fetch the latest when the page opens.
   const changed = useCallback(() => { setVersion((v) => v + 1); refreshWorkspaces() }, [refreshWorkspaces])
+  const [syncing, setSyncing] = useState(true)
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1)
+    window.addEventListener(store.ORG_EVENT, bump)
+    store.syncOrgs(user).finally(() => setSyncing(false))
+    return () => window.removeEventListener(store.ORG_EVENT, bump)
+  }, [user, workspaceId])
 
   const org = store.getOrg(workspaceId, user)
   const role = org?.userRole || null
@@ -66,6 +74,14 @@ export default function OrgConsole({ initialTab }) {
   const requested = params.get('tab') || initialTab || 'overview'
   const tab = visibleTabs.some((t) => t.id === requested) ? requested : 'overview'
   const setTab = (id) => setParams(id === 'overview' ? {} : { tab: id }, { replace: true })
+
+  if (!org && syncing) {
+    return (
+      <AccountLayout title="Organisation" subtitle="Loading">
+        <div className="p-4 sm:p-8"><Empty>Loading the organisation…</Empty></div>
+      </AccountLayout>
+    )
+  }
 
   if (!org) {
     return (
@@ -100,7 +116,7 @@ export default function OrgConsole({ initialTab }) {
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-white/70">
                 <span>{orgCode(org.id)}</span>
                 {org.industry && <span>· {org.industry}</span>}
-                {org.country && <span>· {org.country}</span>}
+                {org.country && <span>· {[org.state, org.country].filter(Boolean).join(', ')}</span>}
                 {org.website && (
                   <a href={/^https?:\/\//.test(org.website) ? org.website : `https://${org.website}`} target="_blank" rel="noreferrer"
                     className="inline-flex items-center gap-1 underline decoration-white/30 hover:text-white">
@@ -233,6 +249,7 @@ function Overview({ org, role, members, projects, setTab }) {
               ['Reference', <span className="font-mono">{orgCode(org.id)}</span>],
               ['Industry', org.industry || '-'],
               ['Country', org.country || '-'],
+              ...(org.state ? [['State', org.state]] : []),
               ['Website', org.website || '-'],
               ['Last change', <span className="font-mono">{fmtTs(org.updated_at || org.created_at)}</span>],
             ].map(([k, v]) => (

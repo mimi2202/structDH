@@ -1,139 +1,44 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { yupResolver } from '@hookform/resolvers/yup'
 import {
   FiArrowLeft,
-  FiUser,
   FiMail,
   FiLock,
-  FiBriefcase,
   FiSun,
   FiMoon,
   FiEye,
   FiEyeOff,
   FiCheckCircle,
   FiAlertCircle,
-  FiChevronDown,
-  FiCheck,
+  FiAtSign,
+  FiGlobe,
 } from 'react-icons/fi'
 import { FcGoogle } from 'react-icons/fc'
-import { FaLinkedin } from 'react-icons/fa'
 import { useTheme } from '../contexts/ThemeContext'
 import { useAuth } from '../contexts/AuthContext'
 import { registerSchema } from '../utils/validation'
+import { startTwoFactor } from '../utils/pendingTwoFactor'
+import Dropdown from '../components/Dropdown'
+import { COUNTRIES } from './community/location'
+import { regionsFor, regionOptions, regionLabel } from '../utils/regions'
 
-// Profession options
-const professionOptions = [
-  { value: 'structural_engineer', label: 'Structural Engineer', icon: FiBriefcase },
-  { value: 'civil_engineer', label: 'Civil Engineer', icon: FiBriefcase },
-  { value: 'architect', label: 'Architect', icon: FiBriefcase },
-  { value: 'project_manager', label: 'Project Manager', icon: FiBriefcase },
-  { value: 'quantity_surveyor', label: 'Quantity Surveyor', icon: FiBriefcase },
-  { value: 'analyst', label: 'Analyst', icon: FiBriefcase },
-  { value: 'contractor', label: 'Contractor', icon: FiBriefcase },
-  { value: 'student', label: 'Student', icon: FiBriefcase },
-  { value: 'other', label: 'Other', icon: FiBriefcase },
-]
-
-// Custom Dropdown Component
-const CustomDropdown = ({ value, onChange, options, placeholder, error }) => {
-  const [isOpen, setIsOpen] = useState(false)
-  const dropdownRef = useRef(null)
-
-  const selectedOption = options.find((opt) => opt.value === value)
-
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  return (
-    <div className="relative" ref={dropdownRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className={`w-full pl-10 pr-4 py-3 rounded-lg border transition-all duration-200 flex items-center justify-between ${
-          error
-            ? 'border-red-500'
-            : 'border-[#e5e7eb] dark:border-[#374151] hover:border-[#0A2F44] dark:hover:border-[#66a4c2]'
-        } focus:outline-none focus:ring-2 focus:ring-[#0A2F44]`}
-        style={{
-          backgroundColor: 'var(--bg-primary)',
-          color: 'var(--text-primary)',
-        }}
-      >
-        <div className="flex items-center space-x-2">
-          <FiBriefcase style={{ color: 'var(--text-muted)' }} />
-          <span>
-            {selectedOption ? selectedOption.label : placeholder || 'Select your profession'}
-          </span>
-        </div>
-        <FiChevronDown
-          className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-          style={{ color: 'var(--text-muted)' }}
-        />
-      </button>
-
-      {isOpen && (
-        <div
-          className="absolute z-20 w-full mt-1 rounded-lg shadow-xl overflow-hidden animate-fade-in"
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-          }}
-        >
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => {
-                onChange(option.value)
-                setIsOpen(false)
-              }}
-              className="w-full px-4 py-3 text-left flex items-center justify-between transition-colors"
-              style={{
-                backgroundColor: value === option.value ? 'var(--info-bg)' : 'transparent',
-                color: 'var(--text-primary)',
-              }}
-              onMouseEnter={(e) => {
-                if (value !== option.value) {
-                  e.currentTarget.style.backgroundColor = 'var(--bg-hover)'
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (value !== option.value) {
-                  e.currentTarget.style.backgroundColor = 'transparent'
-                }
-              }}
-            >
-              <div className="flex items-center space-x-3">
-                <option.icon style={{ color: 'var(--accent)' }} />
-                <div className="text-sm font-medium">{option.label}</div>
-              </div>
-              {value === option.value && <FiCheck style={{ color: 'var(--accent)' }} />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
+// The web frontend's register form: email, username, country, password.
+// Name, profession and the rest are added later on the Profile page.
 const SignUp = () => {
   const { isDarkMode, toggleDarkMode } = useTheme()
-  const { register: registerUser, createPersonalOrganization } = useAuth()
+  const { register: registerUser, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [serverError, setServerError] = useState('')
-  const [profession, setProfession] = useState('')
+  const [country, setCountry] = useState('')
+  const [region, setRegion] = useState('')
+  const [googleWaiting, setGoogleWaiting] = useState(false)
+  const googleCancelled = useRef(false)
+  const cancelGoogle = () => { googleCancelled.current = true }
 
   const {
     register,
@@ -141,51 +46,59 @@ const SignUp = () => {
     formState: { errors },
     setValue,
     trigger,
+    setError,
   } = useForm({
     resolver: yupResolver(registerSchema),
     defaultValues: {
+      country: '',
+      state: '',
       termsAccepted: false,
-      profession: '',
     },
   })
 
-  const handleProfessionChange = (value) => {
-    setProfession(value)
-    setValue('profession', value)
-    trigger('profession')
+  const handleCountryChange = (value) => {
+    setCountry(value)
+    setValue('country', value)
+    trigger('country')
+    if (!regionsFor(value)?.includes(region)) { setRegion(''); setValue('state', '') }
+  }
+  const handleRegionChange = (value) => {
+    setRegion(value)
+    setValue('state', value)
+    trigger('state')
   }
 
   const onSubmit = async (data) => {
     setIsSubmitting(true)
     setServerError('')
 
-    const { confirmPassword, termsAccepted, ...userData } = data
+    const { confirmPassword: _confirm, termsAccepted: _terms, ...userData } = data
 
     const result = await registerUser(userData)
 
     if (result.success) {
-      const personalOrgResult = await createPersonalOrganization(result.user.id, result.user.name)
-
-      if (personalOrgResult.success) {
-        navigate('/dashboard')
-      } else {
-        setServerError(
-          'Account created but personal workspace setup failed. Please contact support.'
-        )
-        setIsSubmitting(false)
-      }
+      // the server emailed a 6-digit code; the account works once verified
+      navigate('/verify-email', { state: { email: result.verify, sent: true } })
     } else {
+      // show the server's per-field messages under the fields
+      for (const [field, message] of Object.entries(result.fields || {})) {
+        if (['email', 'username', 'password', 'country'].includes(field)) setError(field, { message })
+      }
       setServerError(result.error || 'Registration failed. Please try again.')
       setIsSubmitting(false)
     }
   }
 
-  const handleGoogleLogin = () => {
-    window.location.href = `${import.meta.env.VITE_API_URL}/auth/google`
-  }
-
-  const handleLinkedInLogin = () => {
-    window.location.href = `${import.meta.env.VITE_API_URL}/auth/linkedin`
+  // Google creates the account on first use (email already verified by Google).
+  const handleGoogleLogin = async () => {
+    setServerError('')
+    googleCancelled.current = false
+    setGoogleWaiting(true)
+    const result = await loginWithGoogle(true, () => googleCancelled.current)
+    setGoogleWaiting(false)
+    if (result.success) navigate('/dashboard', { replace: true })
+    else if (result.twoFactor) startTwoFactor(navigate, result.twoFactor, true)
+    else if (!result.cancelled) setServerError(result.error)
   }
 
   return (
@@ -240,7 +153,7 @@ const SignUp = () => {
             Create your account
           </h1>
           <p className="mt-2" style={{ color: 'var(--text-secondary)' }}>
-            Join Sphere Design Hub and start optimizing your designs
+            Join Sphere Design Hub
           </p>
         </div>
 
@@ -276,26 +189,6 @@ const SignUp = () => {
 
         {/* Sign up form */}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          {/* Full Name Field */}
-          <div className="relative">
-            <FiUser
-              className="absolute left-3 top-1/2 transform -translate-y-1/2"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <input
-              type="text"
-              {...register('name')}
-              placeholder="Full name"
-              className="w-full pl-10 pr-4 py-3 rounded-lg transition-colors duration-300"
-              style={{
-                backgroundColor: 'var(--bg-primary)',
-                border: `1px solid ${errors.name ? '#ef4444' : 'var(--border-color)'}`,
-                color: 'var(--text-primary)',
-              }}
-            />
-          </div>
-          {errors.name && <p className="text-sm text-red-500 mt-1">{errors.name.message}</p>}
-
           {/* Email Field */}
           <div className="relative">
             <FiMail
@@ -316,19 +209,41 @@ const SignUp = () => {
           </div>
           {errors.email && <p className="text-sm text-red-500 mt-1">{errors.email.message}</p>}
 
-          {/* Profession Field - Aesthetic Custom Dropdown */}
+          {/* Username Field (public name in the Community) */}
           <div className="relative">
-            <CustomDropdown
-              value={profession}
-              onChange={handleProfessionChange}
-              options={professionOptions}
-              placeholder="Select your profession"
-              error={errors.profession}
+            <FiAtSign
+              className="absolute left-3 top-1/2 transform -translate-y-1/2"
+              style={{ color: 'var(--text-muted)' }}
             />
-            <input type="hidden" {...register('profession')} value={profession} />
+            <input
+              type="text"
+              autoComplete="username"
+              {...register('username')}
+              placeholder="Username (shown in the Community)"
+              aria-label="Username"
+              className="w-full pl-10 pr-4 py-3 rounded-lg transition-colors duration-300"
+              style={{
+                backgroundColor: 'var(--bg-primary)',
+                border: `1px solid ${errors.username ? '#ef4444' : 'var(--border-color)'}`,
+                color: 'var(--text-primary)',
+              }}
+            />
           </div>
-          {errors.profession && (
-            <p className="text-sm text-red-500 mt-1">{errors.profession.message}</p>
+          {errors.username && <p className="text-sm text-red-500 mt-1">{errors.username.message}</p>}
+
+          {/* Country Field */}
+          <div className="relative" data-country>
+            <FiGlobe className="absolute left-3 top-1/2 -translate-y-1/2 z-10 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
+            <Dropdown value={country} onChange={handleCountryChange} options={COUNTRIES} placeholder="Country" className="pl-10! py-3! text-base!" />
+            <input type="hidden" {...register('country')} value={country} />
+          </div>
+          {errors.country && <p className="text-sm text-red-500 mt-1">{errors.country.message}</p>}
+          {regionsFor(country) && (
+            <div data-state>
+              <Dropdown value={region} onChange={handleRegionChange} options={regionOptions(country)} placeholder={regionLabel(country)} className="py-3! text-base!" />
+              <input type="hidden" {...register('state')} value={region} />
+              {errors.state && <p className="text-sm text-red-500 mt-1">{errors.state.message}</p>}
+            </div>
           )}
 
           {/* Password Field */}
@@ -391,23 +306,14 @@ const SignUp = () => {
             <p className="text-sm text-red-500 mt-1">{errors.confirmPassword.message}</p>
           )}
 
-          {/* Terms and Conditions */}
-          <label className="flex items-center">
-            <input
-              type="checkbox"
-              {...register('termsAccepted')}
-              className="w-4 h-4 rounded transition-colors duration-300"
-              style={{ accentColor: '#0A2F44' }}
-            />
-            <span className="ml-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
+          {/* Terms of Service and Privacy Policy (public pages, open in a new tab) */}
+          <label className="flex items-start gap-2 text-sm" style={{ color: 'var(--text-secondary)' }} data-terms>
+            <input type="checkbox" {...register('termsAccepted')} className="mt-0.5 h-4 w-4 rounded" style={{ accentColor: '#0A2F44' }} />
+            <span>
               I agree to the{' '}
-              <a href="#" className="hover:underline" style={{ color: 'var(--accent)' }}>
-                Terms
-              </a>{' '}
-              and{' '}
-              <a href="#" className="hover:underline" style={{ color: 'var(--accent)' }}>
-                Privacy Policy
-              </a>
+              <a href="/terms" target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--accent, #0A2F44)' }}>Terms of Service</a>
+              {' '}and the{' '}
+              <a href="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color: 'var(--accent, #0A2F44)' }}>Privacy Policy</a>
             </span>
           </label>
           {errors.termsAccepted && (
@@ -447,37 +353,34 @@ const SignUp = () => {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            {/* Google */}
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              className="flex items-center cursor-pointer justify-center space-x-2 py-3 px-4 rounded-lg transition-colors duration-300 hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--bg-primary)',
-                border: `1px solid var(--border-color)`,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <FcGoogle className="text-xl" />
-              <span>Google</span>
-            </button>
-
-            {/* LinkedIn */}
-            <button
-              type="button"
-              onClick={handleLinkedInLogin}
-              className="flex items-center cursor-pointer justify-center space-x-2 py-3 px-4 rounded-lg transition-colors duration-300 hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--bg-primary)',
-                border: `1px solid var(--border-color)`,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <FaLinkedin className="text-xl" style={{ color: '#0A66C2' }} />
-              <span>LinkedIn</span>
-            </button>
+          <div className="mt-6">
+            {googleWaiting ? (
+              <div className="flex items-center justify-between rounded-lg px-4 py-3 text-sm"
+                style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+                <span role="status">Waiting for Google… finish in the pop-up window.</span>
+                <button type="button" onClick={cancelGoogle} className="font-medium hover:underline" style={{ color: 'var(--accent)' }}>Cancel</button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                className="flex w-full items-center justify-center space-x-2 py-3 px-4 rounded-lg transition-colors duration-300 hover:opacity-80 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-primary)',
+                  border: `1px solid var(--border-color)`,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <FcGoogle className="text-xl" />
+                <span>Continue with Google</span>
+              </button>
+            )}
           </div>
+          <p className="mt-3 text-center text-xs" style={{ color: 'var(--text-secondary)' }}>
+            By continuing with Google you agree to the{' '}
+            <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline">Terms of Service</a> and the{' '}
+            <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</a>.
+          </p>
         </div>
 
         {/* Sign in link */}

@@ -1,8 +1,13 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import { pullPrefs, clearLocalPrefs } from '../utils/userPrefs';
+import { authApi, communityApi, setTokens, clearTokens, getTokens, tokenUserId, SESSION_EXPIRED } from '../services/accountsApi';
 
-// Accounts are kept in this browser (no auth backend yet): one record per
-// email in `local_users`, so a profile (name, photo, ...) and the user id that
-// projects and design activity hang off survive signing out and back in.
+// Sign-in goes to the accounts server (Django, services/accountsApi.js): real
+// passwords, email verification, 2FA, JWT. Profile details the server does not
+// hold (name, photo, profession, ...) and the user id that this browser's
+// projects and design activity hang off are still kept here, one record per
+// email in `local_users`: an account that existed in this browser before the
+// server keeps its old id, so its local projects stay with it.
 const USERS_KEY = 'local_users';
 const readUsers = () => {
   try { const v = JSON.parse(localStorage.getItem(USERS_KEY)); return Array.isArray(v) ? v : []; }
@@ -22,8 +27,48 @@ const findUser = (key) => {
 // browser signs out). Activity logging reads it via utils/activity.js.
 const saveSession = (u, remember) => {
   const store = remember ? localStorage : sessionStorage;
+  (remember ? sessionStorage : localStorage).removeItem('auth_user');
   store.setItem('auth_user', JSON.stringify(u));
-  if (!store.getItem('auth_token')) store.setItem('auth_token', 'local_' + Date.now());
+};
+// The account's name and username live on the server (first_name / last_name /
+// username). The rest of the profile the server has no field for is one
+// account-wide preference, so it follows the account to every browser.
+const PROFILE_PREF = 'acct:profile';
+const EXTRAS = ['profession', 'job_title', 'qualifications', 'company', 'phone', 'location', 'state', 'bio', 'avatar', 'tour_done_at'];
+const pickExtras = (o) => Object.fromEntries(EXTRAS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
+const splitName = (name) => {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  return { first_name: parts.slice(0, -1).join(' ') || parts[0] || '', last_name: parts.length > 1 ? parts[parts.length - 1] : '' };
+};
+// what the Security pages and the dashboard need to know about the server account
+const accountFacts = (a) => ({
+  auth_provider: a.auth_provider || 'email',
+  email_verified: !!a.email_verified,
+  two_factor_enabled: !!a.two_factor_enabled,
+  has_password: a.has_password !== false,
+  country: a.country || '',
+});
+
+// A community profile with no name yet gets the account's own details, so a
+// new user does not appear under their bare username. Never overwrites.
+// The profile photo is one photo everywhere (dashboard, Community, project chat):
+// the community profile holds the shared copy. A photo only one side has is
+// copied to the other; returns the community photo when the account has none.
+const seedCommunityProfile = async (u) => {
+  try {
+    const p = await communityApi.myProfile();
+    const pick = (v, n) => String(v || '').slice(0, n);
+    const patch = p.display_name ? {} : {
+      display_name: pick(u.name, 80),
+      headline: p.headline || pick(u.job_title, 120),
+      company: p.company || pick(u.company, 120),
+      qualifications: p.qualifications || pick(u.qualifications, 160),
+      location: p.location || pick(u.location, 120),
+    };
+    if (!p.avatar && u.avatar) patch.avatar = u.avatar;
+    if (Object.keys(patch).length) await communityApi.updateMyProfile(patch);
+    return !u.avatar && p.avatar ? p.avatar : null;
+  } catch { return null; /* community optional at sign-in */ }
 };
 const refreshSession = (u) => {
   for (const store of [localStorage, sessionStorage]) {
@@ -38,223 +83,269 @@ export const AuthProvider = ({ children }) => {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [personalOrganization, setPersonalOrganization] = useState(null);
 
   // Check if user is already logged in on mount
   useEffect(() => {
     // Check localStorage for existing session
     const savedUser = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
-    const savedToken = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
-    const savedPersonalOrg = localStorage.getItem('personal_organization');
-    
-    if (savedUser && savedToken) {
+
+    // A session from before the accounts server (a 'local_' token, no JWT)
+    // is not valid any more: sign in again.
+    if (savedUser && !getTokens()?.refresh) {
+      for (const s of [localStorage, sessionStorage]) { s.removeItem('auth_user'); s.removeItem('auth_token'); }
+    } else if (savedUser) {
       // Prefer the stored account (it carries later profile edits).
       const parsed = JSON.parse(savedUser);
       const account = readUsers().find((u) => u.id === parsed.id) || parsed;
       if (!readUsers().some((u) => u.id === account.id)) { try { writeUser(account); } catch { /* full */ } }
       setUser(account);
       setProfile(account);
-      if (savedPersonalOrg) {
-        setPersonalOrganization(JSON.parse(savedPersonalOrg));
-      }
+      // the server's facts (2FA, password, provider) and the account's saved
+      // profile details (changed in another browser, tour done, ...)
+      Promise.all([authApi.profile(), authApi.prefs().catch(() => null)]).then(([a, prefs]) => {
+        const saved = prefs?.prefs?.[PROFILE_PREF]?.value;
+        const next = { ...account, ...pickExtras(saved || {}), account: accountFacts(a) };
+        try { writeUser(next); refreshSession(next); } catch { /* storage */ }
+        setUser((u) => (u?.id === account.id ? next : u));
+        setProfile((u) => (u?.id === account.id ? next : u));
+      }).catch(() => { /* offline: keep the stored copy */ });
     }
     setLoading(false);
-    console.log('Auth initialized');
   }, []);
 
-  const fetchProfile = async () => {
-    return user;
-  };
-
-  // Create personal organization for new user
-  const createPersonalOrganization = async (userId, userName) => {
-    console.log('Creating personal organization for user:', userId, userName);
-    
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 800));
-    
-    // Create personal organization object
-    const personalOrg = {
-      id: `org_personal_${userId}`,
-      name: `${userName || 'Personal'}'s Organization`,
-      type: 'personal',
-      owner_id: userId,
-      created_at: new Date().toISOString(),
-      is_personal: true,
-      can_delete: false,
-      can_rename: false,
-      description: 'Your personal workspace for individual projects'
-    };
-    
-    // Store in localStorage
-    const organizations = JSON.parse(localStorage.getItem('organizations') || '[]');
-    // Check if personal org already exists for this user
-    const existingOrg = organizations.find(org => org.id === personalOrg.id);
-    if (!existingOrg) {
-      organizations.push(personalOrg);
-      localStorage.setItem('organizations', JSON.stringify(organizations));
-    }
-    
-    // Store membership
-    const memberships = JSON.parse(localStorage.getItem('organization_memberships') || '[]');
-    const existingMembership = memberships.find(m => m.user_id === userId && m.organization_id === personalOrg.id);
-    if (!existingMembership) {
-      memberships.push({
-        user_id: userId,
-        organization_id: personalOrg.id,
-        role: 'owner',
-        joined_at: new Date().toISOString()
-      });
-      localStorage.setItem('organization_memberships', JSON.stringify(memberships));
-    }
-    
-    // Store personal organization separately for easy access
-    localStorage.setItem('personal_organization', JSON.stringify(personalOrg));
-    setPersonalOrganization(personalOrg);
-    
-    return { success: true, organization: personalOrg };
-  };
-
-  const login = async (credentials, rememberMe) => {
-    console.log('Mock login:', credentials);
-    setLoading(true);
-    setError(null);
-    
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
-    // Existing account for this email / username, else a new one.
-    let loggedInUser = findUser(credentials.email || credentials.username);
-    if (!loggedInUser) {
-      loggedInUser = {
-        id: `user_${Date.now()}`,
-        name: credentials.username || credentials.email?.split('@')[0] || 'User',
-        email: credentials.email || '',
-        username: credentials.username || credentials.email?.split('@')[0],
-        profession: 'structural_engineer',
-        avatar: null,
-        created_at: new Date().toISOString()
-      };
-      writeUser(loggedInUser);
-    }
-    
-    setUser(loggedInUser);
-    setProfile(loggedInUser);
-    saveSession(loggedInUser, rememberMe);
-    
-    // Load user's personal organization
-    const savedPersonalOrg = localStorage.getItem('personal_organization');
-    if (savedPersonalOrg) {
-      setPersonalOrganization(JSON.parse(savedPersonalOrg));
-    }
-    
-    setLoading(false);
-    return { success: true, user: loggedInUser };
-  };
-
-  const register = async (userData) => {
-    console.log('Mock register:', userData);
-    setLoading(true);
-    setError(null);
-    
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
-    // Create new user object (an existing account with this email keeps its id)
-    const existing = findUser(userData.email);
-    const newUser = {
-      ...(existing || {}),
-      id: existing?.id || `user_${Date.now()}`,
-      name: userData.name,
-      email: userData.email,
-      username: userData.email?.split('@')[0] || userData.name?.toLowerCase().replace(/\s/g, ''),
-      profession: userData.profession || 'structural_engineer',
+  // Tokens in hand: read the account from the server, match it to this
+  // browser's local record (by email) and start the session.
+  // Name / username: server first. Other details: the account preference,
+  // else this browser's record (then copied up once).
+  const completeSignIn = async (tokens, remember, extra = {}) => {
+    setTokens(tokens, remember);
+    const serverId = tokenUserId(tokens.access);
+    let account = {};
+    try { account = await authApi.profile(); } catch { /* profile optional */ }
+    let saved = null;
+    try { saved = (await authApi.prefs()).prefs?.[PROFILE_PREF]?.value || null; } catch { /* prefs optional */ }
+    const email = account.email || extra.email || '';
+    const local = findUser(email);
+    const fullName = [account.first_name, account.last_name].filter(Boolean).join(' ');
+    const u = {
       avatar: null,
-      created_at: existing?.created_at || new Date().toISOString()
+      created_at: new Date().toISOString(),
+      ...(local || {}),
+      ...pickExtras(saved || {}),
+      ...extra,
+      id: local?.id || `user_srv_${serverId}`,
+      server_id: serverId,
+      email,
+      username: account.username || local?.username || email.split('@')[0],
+      name: fullName || extra.name || local?.name || account.username || email.split('@')[0],
+      account: accountFacts(account),
     };
-    
-    setUser(newUser);
-    setProfile(newUser);
-    writeUser(newUser);
-    saveSession(newUser, true);
-    
-    // Create personal organization for the new user
-    const personalOrgResult = await createPersonalOrganization(newUser.id, newUser.name);
-    
-    setLoading(false);
-    return { success: true, user: newUser, personalOrganization: personalOrgResult.organization };
+    // state chosen on the sign-up form (the server account keeps only the country)
+    const pendingKey = `pending_state:${email}`;
+    const pendingState = (() => { try { return localStorage.getItem(pendingKey) } catch { return null } })();
+    if (pendingState && !u.state) u.state = pendingState;
+    writeUser(u);
+    await pullPrefs();   // this account's settings, load sets, theme and form drafts
+    saveSession(u, remember);
+    setUser(u);
+    setProfile(u);
+    // the server learns a name it does not have yet (sign-up form, or an older browser record)
+    const realName = extra.name || local?.name;
+    if (!fullName && realName && realName !== u.username && realName !== email.split('@')[0]) authApi.updateProfile(splitName(realName)).catch(() => {});
+    if ((!saved || (pendingState && !saved.state)) && Object.keys(pickExtras(u)).length) authApi.putPref(PROFILE_PREF, pickExtras(u)).catch(() => {});
+    if (pendingState) { try { localStorage.removeItem(pendingKey) } catch { /* storage */ } }
+    seedCommunityProfile(u).then((photo) => {
+      if (!photo) return;
+      setUser((cur) => {
+        if (!cur || cur.id !== u.id || cur.avatar) return cur;
+        const next = { ...cur, avatar: photo };
+        try { writeUser(next); refreshSession(next); } catch { /* storage */ }
+        setProfile(next);
+        return next;
+      });
+    });
+    return u;
   };
 
-  const logout = async () => {
-    console.log('Mock logout');
-    setLoading(true);
-    
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 500));
-    
-    // Clear all auth data
-    setUser(null);
-    setProfile(null);
-    setPersonalOrganization(null);
-    
-    // Clear localStorage
-    localStorage.removeItem('auth_user');
-    localStorage.removeItem('auth_token');
-    sessionStorage.removeItem('auth_user');
-    sessionStorage.removeItem('auth_token');
-    // Don't remove organizations data as it might be needed for other users
-    // But clear session-specific data
-    
-    setLoading(false);
-  };
-
-  const forgotPassword = async (email) => {
-    console.log('Mock forgot password:', email);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    return { success: true };
-  };
-
-  const resetPassword = async (token, newPassword) => {
-    console.log('Mock reset password');
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    return { success: true };
-  };
-
-  const updateProfile = async (profileData) => {
-    if (!user) return { success: false, error: 'Not signed in' };
-    const email = profileData.email?.trim();
-    if (email && email.toLowerCase() !== (user.email || '').toLowerCase()) {
-      const clash = findUser(email);
-      if (clash && clash.id !== user.id) return { success: false, error: 'Another account in this browser already uses that email.' };
-    }
-    const updatedProfile = { ...user, ...profileData, updated_at: new Date().toISOString() };
+  // credentials: { email (email or username), password }
+  // -> { success } | { verify: email } (a code was emailed) | { twoFactor: pendingToken } | { error }
+  const login = async (credentials, rememberMe) => {
+    setError(null);
     try {
-      writeUser(updatedProfile);
-      refreshSession(updatedProfile);
+      const d = await authApi.login(String(credentials.email || credentials.username || '').trim(), credentials.password);
+      if (d.requires_2fa) return { success: false, twoFactor: d.pending_token };
+      const u = await completeSignIn(d, rememberMe);
+      return { success: true, user: u };
+    } catch (e) {
+      if (e.data?.email_verification_required) {
+        const email = Array.isArray(e.data.email) ? e.data.email[0] : e.data.email;
+        return { success: false, verify: email };
+      }
+      setError(e.message);
+      return { success: false, error: e.message };
+    }
+  };
+
+  // Google in a popup. The popup must be opened in the click handler (pop-up
+  // blockers), so it opens blank and is pointed at Google once the API has
+  // started a sign-in session; the API's callback page closes it. The status
+  // is polled; popup.closed is not used (Chrome reports it wrongly once
+  // Google's page isolates the window), so isCancelled() ends the wait.
+  // -> { success } | { twoFactor } | { cancelled } | { error }
+  const loginWithGoogle = async (rememberMe, isCancelled = () => false) => {
+    const popup = window.open('', 'sdh-google-signin', 'width=480,height=640');
+    if (!popup) return { success: false, error: 'Allow pop-ups for this site to sign in with Google.' };
+    try { popup.document.title = 'Sign in with Google'; popup.document.body.textContent = 'Opening Google…'; } catch { /* cross-origin */ }
+    let session;
+    try {
+      session = await authApi.googleStart();
+      popup.location.href = session.auth_url;
+    } catch (e) {
+      popup.close();
+      return { success: false, error: e.message };
+    }
+    const deadline = Date.now() + 10 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      if (isCancelled()) { try { popup.close(); } catch { /* gone */ } return { success: false, cancelled: true }; }
+      let s;
+      try { s = await authApi.googleStatus(session.session_id); }
+      catch (e) { return { success: false, error: e.status === 404 ? 'The Google sign-in expired. Try again.' : e.message }; }
+      if (!s.completed) continue;
+      try { popup.close(); } catch { /* gone */ }
+      if (s.failed) return { success: false, error: 'Google sign-in failed. Try again.' };
+      if (s.requires_2fa) return { success: false, twoFactor: s.pending_token };
+      const u = await completeSignIn({ access: s.access, refresh: s.refresh }, rememberMe);
+      return { success: true, user: u };
+    }
+    return { success: false, error: 'The Google sign-in expired. Try again.' };
+  };
+
+  const verifyTwoFactor = async (pendingToken, code, rememberMe) => {
+    try {
+      const d = await authApi.verify2fa(pendingToken, code.trim());
+      const u = await completeSignIn(d, rememberMe);
+      return { success: true, user: u };
     } catch (e) {
       return { success: false, error: e.message };
     }
-    setProfile(updatedProfile);
-    setUser(updatedProfile);
-    return { success: true, user: updatedProfile };
   };
 
-  // Load user's organizations
-  const loadUserOrganizations = async (userId) => {
-    const organizations = JSON.parse(localStorage.getItem('organizations') || '[]');
-    const memberships = JSON.parse(localStorage.getItem('organization_memberships') || '[]');
-    const userMemberships = memberships.filter(m => m.user_id === userId);
-    const userOrgs = organizations.filter(org => 
-      userMemberships.some(m => m.organization_id === org.id)
-    );
-    
-    // Find personal organization
-    const personal = userOrgs.find(org => org.is_personal === true);
-    if (personal) {
-      setPersonalOrganization(personal);
+  // userData: { email, username, password, country } (the web frontend's
+  // register form). The server emails a 6-digit code; the account works after
+  // verifyEmail().
+  const register = async (userData) => {
+    setError(null);
+    const email = userData.email.trim().toLowerCase();
+    try {
+      await authApi.register({ email, username: userData.username.trim(), password: userData.password, country: userData.country });
+      if (userData.state) { try { localStorage.setItem(`pending_state:${email}`, userData.state) } catch { /* storage */ } }
+    } catch (e) {
+      return { success: false, error: e.message, fields: e.fields };
     }
-    
-    return userOrgs;
+    return { success: true, verify: email };
+  };
+
+  const verifyEmail = async (email, code) => {
+    const addr = email.trim().toLowerCase();
+    try {
+      const d = await authApi.verifyEmail(addr, code.trim());
+      // (the server makes the personal organisation when the account is created)
+      const u = await completeSignIn(d, true, { email: addr });
+      return { success: true, user: u };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  };
+
+  const resendVerification = async (email) => {
+    try { await authApi.resendOtp(email.trim().toLowerCase()); return { success: true }; }
+    catch (e) { return { success: false, error: e.message }; }
+  };
+
+  const logout = useCallback(async () => {
+    setUser(null);
+    setProfile(null);
+    clearTokens();
+    localStorage.removeItem('auth_user');
+    sessionStorage.removeItem('auth_user');
+    clearLocalPrefs();   // kept on the server; back at the next sign-in
+    // organisations / projects stay: they belong to this browser's accounts
+  }, []);
+
+  // The refresh token expired or was revoked: sign out (ProtectedRoute then
+  // shows the login page).
+  useEffect(() => {
+    const onExpired = () => { logout(); };
+    window.addEventListener(SESSION_EXPIRED, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED, onExpired);
+  }, [logout]);
+
+  // Emails a 6-digit reset code.
+  const forgotPassword = async (email) => {
+    try { await authApi.forgotPassword(email.trim().toLowerCase()); return { success: true }; }
+    catch (e) { return { success: false, error: e.message }; }
+  };
+
+  const resetPassword = async (email, code, newPassword) => {
+    try { await authApi.resetPassword(email.trim().toLowerCase(), code.trim(), newPassword); return { success: true }; }
+    catch (e) { return { success: false, error: e.message }; }
+  };
+
+  // Name / username / country go to the server account, the rest to the
+  // account preference; the browser record mirrors both. The email is the
+  // server's sign-in identity and is not changed here.
+  // -> { success, user } | { success: false, error, fields }
+  const updateProfile = async (profileData) => {
+    if (!user) return { success: false, error: 'Not signed in' };
+    const { email: _email, ...data } = profileData;
+    const next = { ...user, ...data, updated_at: new Date().toISOString() };
+    const server = {};
+    if (data.name !== undefined && data.name.trim() !== (user.name || '')) Object.assign(server, splitName(data.name));
+    if (data.username !== undefined && data.username.trim() && data.username.trim() !== user.username) server.username = data.username.trim();
+    if (data.country !== undefined && data.country !== (user.account?.country || '')) server.country = data.country;
+    try {
+      if (Object.keys(server).length) {
+        const r = await authApi.updateProfile(server);
+        if (r?.profile) next.account = { ...user.account, ...accountFacts({ ...user.account, ...r.profile }) };
+      }
+      if (EXTRAS.some((k) => data[k] !== undefined && data[k] !== user[k])) await authApi.putPref(PROFILE_PREF, pickExtras(next));
+      // the same photo on the community profile (shown in Community and project chat)
+      if (data.avatar !== undefined && (data.avatar || null) !== (user.avatar || null)) await communityApi.updateMyProfile({ avatar: data.avatar || '' });
+    } catch (e) {
+      return { success: false, error: e.message, fields: e.fields };
+    }
+    try {
+      writeUser(next);
+      refreshSession(next);
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+    setProfile(next);
+    setUser(next);
+    return { success: true, user: next };
+  };
+
+  // Re-read the server facts (2FA on / off, password set) after a change.
+  const refreshAccount = useCallback(async () => {
+    let a;
+    try { a = await authApi.profile(); } catch (e) { return { success: false, error: e.message }; }
+    setUser((u) => {
+      if (!u) return u;
+      const next = { ...u, account: accountFacts(a) };
+      try { writeUser(next); refreshSession(next); } catch { /* storage */ }
+      setProfile(next);
+      return next;
+    });
+    return { success: true, account: a };
+  }, []);
+
+  // Deletes the server account, then this browser's record of it.
+  const deleteAccount = async () => {
+    try { await authApi.deleteAccount(); } catch (e) { return { success: false, error: e.message }; }
+    try { localStorage.setItem(USERS_KEY, JSON.stringify(readUsers().filter((u) => u.id !== user?.id))); } catch { /* storage */ }
+    await logout();
+    return { success: true };
   };
 
   const value = {
@@ -262,16 +353,18 @@ export const AuthProvider = ({ children }) => {
     profile,
     loading,
     error,
-    personalOrganization,
     login,
+    verifyTwoFactor,
+    loginWithGoogle,
     register,
+    verifyEmail,
+    resendVerification,
     logout,
     forgotPassword,
     resetPassword,
     updateProfile,
-    fetchProfile,
-    createPersonalOrganization,
-    loadUserOrganizations,
+    refreshAccount,
+    deleteAccount,
   };
 
   return (

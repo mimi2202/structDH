@@ -1,26 +1,36 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { yupResolver } from '@hookform/resolvers/yup'
-import { FiMail, FiLock, FiSun, FiMoon } from 'react-icons/fi'
+import { FiMail, FiLock, FiSun, FiMoon, FiEye, FiEyeOff } from 'react-icons/fi'
 import { FcGoogle } from 'react-icons/fc'
-import { FaLinkedin } from 'react-icons/fa'
 import { useTheme } from '../contexts/ThemeContext'
 import { useLoading } from '../contexts/LoadingContext'
 import { useAuth } from '../contexts/AuthContext'
 import { loginSchema } from '../utils/validation'
+import { startTwoFactor, afterSignIn } from '../utils/pendingTwoFactor'
 
 const Login = () => {
   const { isDarkMode, toggleDarkMode } = useTheme()
   const { triggerFirstLoginLoading } = useLoading()
-  const { login } = useAuth()
+  const { login, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [serverError, setServerError] = useState('')
+  const [googleWaiting, setGoogleWaiting] = useState(false)
+  const googleCancelled = useRef(false)
+  const cancelGoogle = () => { googleCancelled.current = true }
 
-  // Check for success message from reset password
-  const successMessage = location.state?.message
+  // Message from reset password (router state), or a one-time note left by a
+  // page that signed out first (account deleted)
+  const [successMessage] = useState(() => {
+    let note = null
+    try { note = sessionStorage.getItem('login_message') } catch { /* storage */ }
+    return location.state?.message || note
+  })
+  useEffect(() => { try { sessionStorage.removeItem('login_message') } catch { /* storage */ } }, [])
 
   const {
     register,
@@ -39,25 +49,44 @@ const Login = () => {
 
     const result = await login(data, data.rememberMe)
 
+    if (result.verify) {
+      // not verified yet: the server has just emailed a new code
+      navigate('/verify-email', { state: { email: result.verify, sent: true } })
+      return
+    }
+    if (result.twoFactor) {
+      // the authenticator code is asked for on its own page (/login-2fa)
+      startTwoFactor(navigate, result.twoFactor, data.rememberMe, location.state?.from)
+      return
+    }
     if (result.success) {
+      // One animation, then the dashboard: the overlay (LoadingProvider, above
+      // every route) plays while the dashboard mounts underneath, so when it
+      // ends the dashboard is already there. Navigating after a timer of the
+      // same length raced the overlay and briefly showed this page again.
       triggerFirstLoginLoading()
-      setTimeout(() => {
-        navigate('/dashboard')
-      }, 2800)
+      navigate(afterSignIn(location.state?.from), { replace: true })
     } else {
       setServerError(result.error)
       setIsSubmitting(false)
     }
   }
 
-  const handleGoogleLogin = () => {
-    // Redirect to Google OAuth
-    window.location.href = `${import.meta.env.VITE_API_URL}/auth/google`
-  }
-
-  const handleLinkedInLogin = () => {
-    // Redirect to LinkedIn OAuth
-    window.location.href = `${import.meta.env.VITE_API_URL}/auth/linkedin`
+  const handleGoogleLogin = async () => {
+    setServerError('')
+    googleCancelled.current = false
+    setGoogleWaiting(true)
+    const remember = !!document.querySelector('input[name="rememberMe"]')?.checked
+    const result = await loginWithGoogle(remember, () => googleCancelled.current)
+    setGoogleWaiting(false)
+    if (result.success) {
+      triggerFirstLoginLoading()
+      navigate(afterSignIn(location.state?.from), { replace: true })
+    } else if (result.twoFactor) {
+      startTwoFactor(navigate, result.twoFactor, remember, location.state?.from)
+    } else if (!result.cancelled) {
+      setServerError(result.error)
+    }
   }
 
   return (
@@ -130,9 +159,11 @@ const Login = () => {
               style={{ color: 'var(--text-muted)' }}
             />
             <input
-              type="email"
+              type="text"
+              autoComplete="username"
               {...register('email')}
-              placeholder="Email address"
+              placeholder="Email or username"
+              aria-label="Email or username"
               className="w-full pl-10 pr-4 py-3 rounded-lg transition-colors duration-300"
               style={{
                 backgroundColor: 'var(--bg-primary)',
@@ -150,16 +181,27 @@ const Login = () => {
               style={{ color: 'var(--text-muted)' }}
             />
             <input
-              type="password"
+              type={showPassword ? 'text' : 'password'}
               {...register('password')}
               placeholder="Password"
-              className="w-full pl-10 pr-4 py-3 rounded-lg transition-colors duration-300"
+              autoComplete="current-password"
+              className="w-full pl-10 pr-12 py-3 rounded-lg transition-colors duration-300"
               style={{
                 backgroundColor: 'var(--bg-primary)',
                 border: `1px solid ${errors.password ? '#ef4444' : 'var(--border-color)'}`,
                 color: 'var(--text-primary)',
               }}
             />
+            <button
+              type="button"
+              onClick={() => setShowPassword((s) => !s)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              title={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-1/2 transform -translate-y-1/2 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {showPassword ? <FiEyeOff /> : <FiEye />}
+            </button>
           </div>
           {errors.password && (
             <p className="text-sm text-red-500 mt-1">{errors.password.message}</p>
@@ -220,36 +262,28 @@ const Login = () => {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            {/* Google */}
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              className="flex items-center justify-center space-x-2 py-3 px-4 rounded-lg transition-colors duration-300 hover:opacity-80 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-primary)',
-                border: `1px solid var(--border-color)`,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <FcGoogle className="text-xl" />
-              <span>Google</span>
-            </button>
-
-            {/* LinkedIn */}
-            <button
-              type="button"
-              onClick={handleLinkedInLogin}
-              className="flex items-center cursor-pointer justify-center space-x-2 py-3 px-4 rounded-lg transition-colors duration-300 hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--bg-primary)',
-                border: `1px solid var(--border-color)`,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <FaLinkedin className="text-xl" style={{ color: '#0A66C2' }} />
-              <span>LinkedIn</span>
-            </button>
+          <div className="mt-6">
+            {googleWaiting ? (
+              <div className="flex items-center justify-between rounded-lg px-4 py-3 text-sm"
+                style={{ backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+                <span role="status">Waiting for Google… finish in the pop-up window.</span>
+                <button type="button" onClick={cancelGoogle} className="font-medium hover:underline" style={{ color: 'var(--accent)' }}>Cancel</button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                className="flex w-full items-center justify-center space-x-2 py-3 px-4 rounded-lg transition-colors duration-300 hover:opacity-80 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-primary)',
+                  border: `1px solid var(--border-color)`,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <FcGoogle className="text-xl" />
+                <span>Continue with Google</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -258,13 +292,21 @@ const Login = () => {
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
             Don't have an account?{' '}
             <Link
-              to="/signup"
+              to="/register"
               className="font-medium hover:underline transition-all duration-200"
               style={{ color: 'var(--accent)' }}
             >
               Sign up
             </Link>
           </p>
+          {/* Plain link (not <Link>): /about is a prerendered public page outside the app */}
+          <a
+            href="/about"
+            className="mt-3 inline-block text-sm hover:underline transition-colors duration-300"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            About Sphere Design Hub
+          </a>
         </div>
       </div>
     </div>

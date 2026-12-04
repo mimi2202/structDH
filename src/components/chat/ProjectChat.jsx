@@ -6,12 +6,12 @@
 // <ProjectChat project user members designs initialDesign compact />
 // <ChatBubble  project user members designs />   floating button + panel
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { FiHash, FiFileText, FiCheckCircle, FiRotateCcw, FiSend, FiMessageSquare, FiX, FiInfo, FiExternalLink } from 'react-icons/fi'
 import * as chat from '../../services/chatService'
 import { Avatar } from '../ui/UserMenu'
 import Dropdown from '../Dropdown'
-import { designRoute, designState, ELEMENTS } from '../../utils/savedDesigns'
+import { openDesign, ELEMENTS } from '../../utils/savedDesigns'
 
 const pad = (n) => String(n).padStart(2, '0')
 const time = (iso) => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
@@ -42,6 +42,7 @@ function Body({ text, members }) {
 }
 
 export default function ProjectChat({ project, user, members = [], designs = [], initialDesign = null, compact = false }) {
+  const navigate = useNavigate()
   const [channels, setChannels] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [messages, setMessages] = useState([])
@@ -119,7 +120,11 @@ export default function ProjectChat({ project, user, members = [], designs = [],
 
   const send = async () => {
     if (!draft.trim() || !active) return
-    const mentions = members.filter((m) => draft.includes(`@${m.name}`)).map((m) => m.id)
+    // whole names only: "@keytest2" must not also mention "keytest"; never yourself
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const mentions = members
+      .filter((m) => m.id !== user.id && new RegExp(`@${esc(m.name)}(?![\\w.-])`).test(draft))
+      .map((m) => m.id)
     await chat.sendMessage(active.id, user, draft, mentions)
     setDraft('')
     setMention(null)
@@ -180,9 +185,9 @@ export default function ProjectChat({ project, user, members = [], designs = [],
   const days = messages.map((m) => dayLabel(m.created_at))
   return (
     <div className={`flex h-full min-h-0 flex-col overflow-hidden ${compact ? '' : 'rounded-md border border-[#e2e8f0] dark:border-[#334155]'} bg-white dark:bg-[#1f2937]`} data-project-chat>
-      {chat.IS_DEMO && (
+      {chat.isDemo(project.id) && (
         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-          <FiInfo className="flex-shrink-0" /> Demo chat: messages stay in this browser until the chat server is connected.
+          <FiInfo className="flex-shrink-0" /> This project is only in this browser, so its chat is too. Sign in again to keep it on the server.
         </div>
       )}
       <div className={`flex min-h-0 flex-1 ${compact ? 'flex-col' : ''}`}>
@@ -202,10 +207,10 @@ export default function ProjectChat({ project, user, members = [], designs = [],
               {active.kind === 'design' && (
                 <div className="flex gap-1.5">
                   {threadDesign && (
-                    <Link to={designRoute(threadDesign, threadDesign.element)} state={designState(threadDesign)}
+                    <button type="button" onClick={() => openDesign(navigate, threadDesign)}
                       className="inline-flex items-center gap-1 rounded border border-[#cbd5e1] px-2 py-1 text-xs text-[#0F172A] hover:bg-[#f1f5f9] dark:border-[#475569] dark:text-white dark:hover:bg-[#334155]">
                       <FiExternalLink /> Open design
-                    </Link>
+                    </button>
                   )}
                   <button type="button" onClick={async () => { await chat.setResolved(active.id, !active.resolved, user); reload() }}
                     className="inline-flex items-center gap-1 rounded border border-[#cbd5e1] px-2 py-1 text-xs text-[#0F172A] hover:bg-[#f1f5f9] dark:border-[#475569] dark:text-white dark:hover:bg-[#334155]">
@@ -241,7 +246,7 @@ export default function ProjectChat({ project, user, members = [], designs = [],
                     <div className="py-1 text-center text-[11px] text-[#64748b]" data-message="system"><b>{m.author.name}</b> {m.body} · {time(m.created_at)}</div>
                   ) : (
                     <div className={`flex gap-2 ${mine ? 'flex-row-reverse' : ''} ${grouped ? '' : 'pt-2'}`} data-message={mine ? 'mine' : 'theirs'}>
-                      <div className="w-8 flex-shrink-0">{!grouped && <Avatar user={{ name: m.author.name, email: m.author.email }} size="md" />}</div>
+                      <div className="w-8 flex-shrink-0">{!grouped && <Avatar user={{ name: m.author.name, email: m.author.email, avatar: mine ? (user.avatar || m.author.avatar) : m.author.avatar }} size="md" />}</div>
                       <div className={`max-w-[75%] ${mine ? 'items-end text-right' : ''} flex flex-col`}>
                         {!grouped && (
                           <div className={`mb-0.5 flex items-baseline gap-2 text-[11px] ${mine ? 'flex-row-reverse' : ''}`}>

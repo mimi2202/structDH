@@ -2,6 +2,7 @@ import React, { createContext, useState, useContext, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 import { PERSONAL_WS, ALL_WS } from '../utils/projects';
 import * as orgStore from '../utils/orgStore';
+import * as projectStore from '../utils/projectStore';
 
 // Role constants
 export const ROLES = {
@@ -53,13 +54,9 @@ export const canEditWork = (workOwnerId, currentUserId) => {
   return workOwnerId === currentUserId;
 };
 
-// Organisations, projects, members and invites live in localStorage (no
-// backend yet). Nothing is seeded: a new user starts with no organisation and
-// no project. The old sample data is removed once by orgStore.removeSampleData.
-const readList = (key) => {
-  try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : []; }
-  catch { return []; }
-};
+// Organisations and projects are kept on the server (utils/orgStore.js,
+// utils/projectStore.js); this context reads their browser copies. Nothing is
+// seeded: a new user starts with no organisation and no project. The old sample data is removed once by orgStore.removeSampleData.
 const initializeLocalStorage = () => {
   orgStore.removeSampleData();
   for (const key of ['mock_workspaces', 'mock_projects', 'mock_members', 'mock_pending_invites', 'mock_failed_invites']) {
@@ -92,11 +89,24 @@ export const WorkspaceProvider = ({ children }) => {
   const [pendingInvites, setPendingInvites] = useState([]);
   const [failedInvites, setFailedInvites] = useState([]);
 
-  // Load mock data on mount
+  // Organisations come from the server (orgStore.syncOrgs): read the browser
+  // copy at once, then refresh it on sign-in, every minute and when the tab
+  // gets focus; any change to the copy re-reads the lists.
   useEffect(() => {
-    if (user) {
-      loadWorkspaces();
-    }
+    if (!user) return undefined;
+    loadWorkspaces();
+    // organisations first: projects refer to them
+    const sync = () => {
+      if (document.visibilityState === 'hidden') return;
+      orgStore.syncOrgs(user).then(() => projectStore.syncProjects(user));
+    };
+    sync();
+    const timer = setInterval(sync, 60000);
+    const onData = () => loadWorkspaces();
+    window.addEventListener('focus', sync);
+    window.addEventListener(orgStore.ORG_EVENT, onData);
+    return () => { clearInterval(timer); window.removeEventListener('focus', sync); window.removeEventListener(orgStore.ORG_EVENT, onData); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   // Organisations the signed-in user is a member of (utils/orgStore.js), each
@@ -127,12 +137,13 @@ export const WorkspaceProvider = ({ children }) => {
     const orgs = orgStore.listOrgsForUser(user);
     const orgIds = new Set(orgs.map((w) => w.id));
     const mine = (p) => !p.owner_id || p.owner_id === user?.id;
+    // external collaborators see the one project they were invited to, not its organisation
     const visible = all.filter((p) =>
-      p.workspace_id ? orgIds.has(p.workspace_id) : mine(p));
+      p.workspace_id ? (orgIds.has(p.workspace_id) || p.external) : mine(p));
     const picked = scope === ALL_WS ? visible
       : scope === PERSONAL_WS ? visible.filter((p) => !p.workspace_id)
       : visible.filter((p) => p.workspace_id === scope);
-    return picked.map((p) => ({ ...p, organisation_name: orgs.find((w) => w.id === p.workspace_id)?.name || null }));
+    return picked.map((p) => ({ ...p, organisation_name: orgs.find((w) => w.id === p.workspace_id)?.name || p.org_name || null }));
   };
 
   // Move a project into an organisation, or back to personal (target null).
@@ -141,12 +152,8 @@ export const WorkspaceProvider = ({ children }) => {
     if (target && !['owner', 'admin', 'editor'].includes(orgStore.roleIn(target, user))) {
       return { success: false, error: 'Your role in that organisation cannot add projects.' };
     }
-    const all = readList('mock_projects');
-    if (!all.some((p) => p.id === projectId)) return { success: false, error: 'Project not found' };
-    const updated = all.map((p) => (p.id === projectId
-      ? { ...p, workspace_id: target, owner_id: p.owner_id || user?.id, updated_at: new Date().toISOString() }
-      : p));
-    localStorage.setItem('mock_projects', JSON.stringify(updated));
+    const res = await projectStore.moveProject(user, projectId, target);
+    if (!res.success) return res;
     setProjects(listUserProjects(ALL_WS));
     loadWorkspaces();
     return { success: true, workspaceId: target || PERSONAL_WS };
@@ -172,7 +179,9 @@ export const WorkspaceProvider = ({ children }) => {
   // Every organisation change goes through utils/orgStore.js, which checks the
   // signed-in user's role (utils/orgRbac.js) and writes the audit log; the
   // lists are then re-read.
-  const afterOrgChange = (workspaceId, result) => {
+  // (orgStore changes are async now: they go to the server first)
+  const afterOrgChange = async (workspaceId, pending) => {
+    const result = await pending;
     loadWorkspaces();
     if (workspaceId) { loadMembers(workspaceId); loadPendingInvites(workspaceId); }
     return result;
@@ -192,7 +201,7 @@ export const WorkspaceProvider = ({ children }) => {
     afterOrgChange(null, orgStore.deleteOrg(user, organizationId));
 
   const createWorkspace = async (workspaceData) => {
-    const res = orgStore.createOrg(user, workspaceData);
+    const res = await orgStore.createOrg(user, workspaceData);
     if (!res.success) return res;
     await loadWorkspaces();
     setCurrentWorkspace({ ...res.org, userRole: 'owner' });
@@ -231,95 +240,49 @@ export const WorkspaceProvider = ({ children }) => {
     }
   };
 
+  // Projects go to the server (utils/projectStore.js); the lists are re-read after.
   const createProject = async (workspaceId, projectData) => {
     const orgId = workspaceId && workspaceId !== PERSONAL_WS && workspaceId !== ALL_WS ? workspaceId : null;
     if (orgId && !['owner', 'admin', 'editor'].includes(orgStore.roleIn(orgId, user))) {
       return { success: false, error: 'Your role in that organisation cannot create projects.' };
     }
-    const newProject = {
-      id: `proj-${Date.now()}`,
-      ...projectData,
-      workspace_id: orgId,
-      owner_id: user?.id || null,
-      owner_name: user?.name || null,
-      status: 'active',
-      userRole: ROLES.PROJECT_OWNER,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-    
-    const { projects: currentProjects, workspaces: currentWorkspaces } = loadMockDataFromLocalStorage();
-    const updatedProjects = [...currentProjects, newProject];
-    localStorage.setItem('mock_projects', JSON.stringify(updatedProjects));
-    
-    const updatedWorkspaces = currentWorkspaces.map(w => 
-      w.id === orgId 
-        ? { ...w, project_count: (w.project_count || 0) + 1 } 
-        : w
-    );
-    localStorage.setItem('mock_workspaces', JSON.stringify(updatedWorkspaces));
-    
-    setProjects(updatedProjects);
-    setWorkspaces(updatedWorkspaces);
-    
-    return { success: true, project: newProject };
+    const res = await projectStore.createProject(user, orgId, projectData);
+    if (!res.success) return res;
+    setProjects(listUserProjects(ALL_WS));
+    // re-read the organisations (with the user's role); writing the raw stored
+    // list into state dropped userRole, so the new project's hub was read-only
+    loadWorkspaces();
+    return { success: true, project: { ...res.project, userRole: ROLES.PROJECT_OWNER } };
   };
 
   const updateProject = async (projectId, projectData) => {
     setLoading(true);
-    try {
-      const { projects: currentProjects, workspaces: currentWorkspaces } = loadMockDataFromLocalStorage();
-      
-      const updatedProjects = currentProjects.map(p => 
-        p.id === projectId 
-          ? { ...p, ...projectData, updated_at: new Date().toISOString() }
-          : p
-      );
-      localStorage.setItem('mock_projects', JSON.stringify(updatedProjects));
-      
-      setProjects(updatedProjects);
-      
-      if (currentProject?.id === projectId) {
-        setCurrentProject({ ...currentProject, ...projectData, updated_at: new Date().toISOString() });
-      }
-      
-      setLoading(false);
-      return { success: true };
-    } catch (error) {
-      setError(error.message);
-      setLoading(false);
-      return { success: false, error: error.message };
+    const res = await projectStore.updateProject(user, projectId, projectData);
+    if (res.success) {
+      setProjects(listUserProjects(ALL_WS));
+      if (currentProject?.id === projectId) setCurrentProject(projectStore.getProject(projectId));
     }
+    setLoading(false);
+    return res;
   };
 
   const deleteProject = async (projectId) => {
     setLoading(true);
-    try {
-      const { projects: currentProjects } = loadMockDataFromLocalStorage();
-      
-      const projectToDelete = currentProjects.find(p => p.id === projectId);
-      // Personal project: only its owner. Organisation project: Owner or Admin there.
-      const allowed = projectToDelete && (projectToDelete.workspace_id
-        ? ['owner', 'admin'].includes(orgStore.roleIn(projectToDelete.workspace_id, user))
-        : (!projectToDelete.owner_id || projectToDelete.owner_id === user?.id));
-      if (!allowed) {
-        setLoading(false);
-        return { success: false, error: projectToDelete ? 'Your role does not allow deleting this project.' : 'Project not found.' };
-      }
-      const updatedProjects = currentProjects.filter(p => p.id !== projectId);
-      localStorage.setItem('mock_projects', JSON.stringify(updatedProjects));
-      
-      // re-read organisations with the user's role (counts are computed there)
-      loadWorkspaces();
-      
-      setProjects(updatedProjects);
+    const projectToDelete = projectStore.getProject(projectId);
+    // Personal project: only its owner. Organisation project: Owner or Admin there.
+    const allowed = projectToDelete && (projectToDelete.workspace_id
+      ? ['owner', 'admin'].includes(orgStore.roleIn(projectToDelete.workspace_id, user))
+      : (!projectToDelete.owner_id || projectToDelete.owner_id === user?.id));
+    if (!allowed) {
       setLoading(false);
-      return { success: true };
-    } catch (error) {
-      setError(error.message);
-      setLoading(false);
-      return { success: false, error: error.message };
+      return { success: false, error: projectToDelete ? 'Your role does not allow deleting this project.' : 'Project not found.' };
     }
+    const res = await projectStore.deleteProject(user, projectId);
+    // re-read organisations with the user's role (counts are computed there)
+    loadWorkspaces();
+    setProjects(listUserProjects(ALL_WS));
+    setLoading(false);
+    return res;
   };
 
   const inviteMember = async (workspaceId, email, role) =>

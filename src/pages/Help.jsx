@@ -3,8 +3,8 @@
 // Keep this in step with the engines: every statement here describes what
 // the backend actually does, including its limits.
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
-import { FiChevronDown, FiSearch, FiCheckCircle, FiAlertTriangle } from "react-icons/fi";
+import { Link, useNavigate } from "react-router-dom";
+import { FiChevronDown, FiSearch, FiCheckCircle, FiAlertTriangle, FiCompass } from "react-icons/fi";
 import { SHORTCUTS } from "../utils/shortcuts";
 import { ShortcutKeys } from "../components/ShortcutLayer";
 import { ELEMENTS } from "../content/elements";
@@ -20,6 +20,16 @@ const VERSION = "1.0.0";
 /* ---- how to use the inputs that most often raise questions ---- */
 const GUIDES = [
   {
+    q: "Community: asking, answering and sharing designs",
+    a: [
+      "Community (sidebar) is shared by everyone signed in to Sphere Design Hub, across organisations. Ask a question, start a discussion, or share one of your saved designs; others can upvote, answer and follow you.",
+      "Share a design from Saved Designs (Share) or Community > Share a design. Its full report and inputs are published, so remove client or site names from the design name first. Others can open the report or copy it into their own Quick Design list; the copy is theirs and does not change yours.",
+      "Answers are peer opinions, not checked designs: the engineer of record stays responsible. On your question, Accept the answer that solved it.",
+      "Report anything spammy, abusive, unsafe or confidential. Moderators can hide it (the author sees the reason) or suspend an account (it can still read, but not post, reply or vote).",
+      "Your community profile (name, job title, company, photo) is public to signed-in users; edit it from your profile page in the Community. It starts from your account profile.",
+    ],
+  },
+  {
     q: "Live load, imposed load and wind: which load is the slab designed for?",
     a: [
       "Imposed load is the Eurocode name for live load, so Q in the formulas is the Live Load you entered. Wind (W) is a downward pressure, for a roof slab; leave it at 0 for an internal floor.",
@@ -32,6 +42,15 @@ const GUIDES = [
     a: [
       "Ticked: each standard bar size is designed in turn and the passing one that needs the least steel is used. Every option is listed in the report under Bar Size Selection.",
       "Not ticked: only the bar you chose is used. If it cannot carry the load the design fails and says so; no other bar is substituted.",
+    ],
+  },
+  {
+    q: "\"Let the engine choose the spacing\"",
+    a: [
+      "On the slab, continuous slab, pad and combined footing and staircase pages. Ticked: the engine uses the widest standard spacing that carries the moment (slabs and staircase: up to 250 mm; footings: 75 to 200 mm in 25 mm steps).",
+      "Not ticked: the spacing you enter is used exactly as entered, bottom and top separately (pad: one spacing for both directions; combined footing: bottom = longitudinal bottom and transverse, top = longitudinal top; staircase: main, top and distribution). Leave a box blank to let the engine choose that one.",
+      "Your spacing fails the design, with the reason in the report, if it gives less steel than required (bending or minimum steel), if it is wider than min(2h, 250) mm (EC2 9.3.1.1(3); staircase distribution bars min(3h, 400)), or if the clear gap between bars is less than max(bar size, 25 mm) (EC2 8.2, 20 mm aggregate assumed). It can be combined with \"Let the engine choose the bar size\": each bar size is then tried at your spacing.",
+      "Footing auto-sizing stops deepening when your spacing gives less than the minimum steel: a deeper footing needs more minimum steel, so it cannot pass at that spacing.",
     ],
   },
   {
@@ -101,6 +120,7 @@ function Row({ title, sub, children, open, onToggle }) {
 export default function Help() {
   const [open, setOpen] = useState({});
   const [query, setQuery] = useState("");
+  const navigate = useNavigate();
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const q = query.trim().toLowerCase();
   const hit = (...parts) => !q || parts.flat().join(" ").toLowerCase().includes(q);
@@ -113,7 +133,13 @@ export default function Help() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <p className={`text-sm ${SUB}`}>What each element checks, how the inputs work, and what is left for you to check.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className={`text-sm ${SUB}`}>What each element checks, how the inputs work, and what is left for you to check.</p>
+        <button type="button" onClick={() => navigate("/dashboard", { state: { tour: true } })} data-take-tour
+          className="inline-flex items-center gap-2 rounded-lg border border-[#e2e8f0] bg-white px-3 py-1.5 text-sm font-medium text-[#0A2F44] hover:bg-[#f1f5f9] dark:border-[#334155] dark:bg-[#1f2937] dark:text-[#66a4c2] dark:hover:bg-[#334155]">
+          <FiCompass /> Take the tour
+        </button>
+      </div>
 
       <div className="relative">
         <FiSearch className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${SUB}`} size={15} />
@@ -126,7 +152,7 @@ export default function Help() {
         <section className={`${CARD} p-5`}>
           <h2 className={TITLE}>Getting started</h2>
           <ol className={`mt-3 list-decimal space-y-1.5 pl-5 text-sm ${MAIN}`}>
-            <li>Start a design: <Link to="/quick-design" className={LINK}>New Design</Link> for a single element on its own, or open a project from <Link to="/workspace/all/projects" className={LINK}>Projects</Link> and pick an element in its design hub. Fields start from sensible defaults.</li>
+            <li>Start a design: <Link to="/quick-design" className={LINK}>Quick Design</Link> for a single element on its own, or open a project from <Link to="/workspace/all/projects" className={LINK}>Projects</Link> and pick an element in its design hub. Fields start from sensible defaults.</li>
             <li>Press the proceed button at the bottom. The design runs and opens the results page.</li>
             <li>Read the Overview, then the tab for each check. A failed check is named, with the numbers behind it.</li>
             <li>Press Save to keep the design (inside a project it is saved to that project), or Download for a PDF with a cover page. Quick designs can be added to a project later.</li>

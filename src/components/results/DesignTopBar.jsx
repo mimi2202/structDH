@@ -7,9 +7,10 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { registerGuard } from "../../utils/unsavedGuard";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { currentProjectDesign } from "../../utils/designMode";
-import { FiHome, FiChevronRight, FiFilePlus, FiFolder, FiSave, FiMoreVertical, FiTrash2, FiX, FiAlertTriangle } from "react-icons/fi";
+import CoDesignerBot from "../codesigner/CoDesignerBot";
+import { FiHome, FiChevronRight, FiFilePlus, FiFolder, FiSave, FiMoreVertical, FiTrash2, FiX, FiAlertTriangle, FiArrowLeft } from "react-icons/fi";
 import {
-  ELEMENTS, listDesigns, saveDesign, deleteDesign, designState, lastProject,
+  ELEMENTS, listElementDesigns, saveDesign, deleteDesign, loadDesignState, lastProject,
 } from "../../utils/savedDesigns";
 
 const CARD = "rounded-xl border bg-white dark:bg-[#0f172a] border-[#e2e8f0] dark:border-[#1f2937] shadow-sm";
@@ -56,8 +57,11 @@ export function SavedDesignRows({ designs, onOpen, onDelete, showElement }) {
               {d.status ? <> · <span className={d.status === "PASS" ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}>{d.status}</span></> : null}
             </div>
           </button>
-          <button onClick={() => onDelete(d)} aria-label={`Delete ${d.name}`}
-            className={`rounded-md p-1.5 ${SUB} hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20`}><FiTrash2 size={14} /></button>
+          {/* server designs: only who saved it, or the project's Owner/Admin */}
+          {(!d.server_id || d.can_delete) && (
+            <button onClick={() => onDelete(d)} aria-label={`Delete ${d.name}`}
+              className={`rounded-md p-1.5 ${SUB} hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20`}><FiTrash2 size={14} /></button>
+          )}
         </li>
       ))}
     </ul>
@@ -82,6 +86,9 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState("");
   const label = ELEMENTS[element]?.label || "Design";
+  // opened from the Co-designer: kept for the whole visit (a save replaces the router state)
+  const [codesignerReturn] = useState(() => location.state?.codesignerReturn || null);
+  const backToCodesigner = () => guard(() => go(() => navigate(codesignerReturn.to, codesignerReturn.panel ? { state: { openCoDesigner: true } } : undefined)));
 
   const flash = (msg) => { setToast(msg); setTimeout(() => setToast(""), 3000); };
 
@@ -153,17 +160,22 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [location.key]);
-  const showOpen = () => setOpenList(listDesigns(element));
+  // this browser's designs of the element and those saved in the user's server projects
+  const showOpen = () => setOpenList(listElementDesigns(element));
   const inProject = currentProjectDesign();
   const showSave = () => setSaveForm({ project: inProject?.name || save.project || lastProject(), name: save.name || `${label} design` });
   useImperativeHandle(ref, () => ({ save: showSave, open: showOpen }));
 
-  const confirmSave = (e) => {
+  const [saving, setSaving] = useState(false);
+  const confirmSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const project = saveForm.project.trim();
     const name = saveForm.name.trim() || save.name || `${label} design`;
+    setSaving(true);
     try {
-      saveDesign(element, {
+      // into a server project this goes to the server (savedDesigns.saveDesign)
+      await saveDesign(element, {
         project, name, status: save.status, subtitle: save.subtitle,
         route: location.pathname, state: save.state || location.state,
       });
@@ -175,14 +187,17 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
       flash(err.message);
       afterSave.current = null;
     }
+    setSaving(false);
     setSaveForm(null);
   };
 
   const openSaved = (d) => {
     setOpenList(null);
-    guard(() => {
-      navigate(location.pathname, { replace: true, state: designState(d) });
-      onOpened?.(d);
+    guard(async () => {
+      try {
+        navigate(location.pathname, { replace: true, state: await loadDesignState(d) });
+        onOpened?.(d);
+      } catch (err) { flash(`Could not open "${d.name}": ${err.message}`); }
     });
   };
 
@@ -201,7 +216,15 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0A2F44] text-white"><FiHome size={15} /></div>
             <span className={`text-sm font-bold ${MAIN}`}>Sphere Design Hub</span>
           </Link>
-          <Crumbs items={crumbs.map((c) => (c.onClick ? { ...c, onClick: () => guard(c.onClick) } : c))} />
+          {codesignerReturn && (
+            <button type="button" onClick={backToCodesigner} data-codesigner-back
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#cbd5e1] py-1 pl-2 pr-3 text-[13px] font-medium text-[#0A2F44] hover:bg-[#f0f7fb] dark:border-[#334155] dark:text-[#66a4c2] dark:hover:bg-[#132b3a]">
+              <FiArrowLeft size={14} /> <CoDesignerBot size={20} still /> <span className="hidden sm:inline">Back to the Co-designer</span><span className="sm:hidden">Co-designer</span>
+            </button>
+          )}
+          <span className={codesignerReturn ? "hidden lg:block" : ""}>
+            <Crumbs items={crumbs.map((c) => (c.onClick ? { ...c, onClick: () => guard(c.onClick) } : c))} />
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <TopBtn icon={FiFilePlus} label="New" onClick={() => guard(onNew)} />
@@ -254,7 +277,7 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
             </div>
             <div className="flex justify-end gap-2 border-t border-[#e2e8f0] px-4 py-3 dark:border-[#1f2937]">
               <button type="button" onClick={() => { afterSave.current = null; setSaveForm(null); }} className={`rounded-lg border border-[#e2e8f0] dark:border-[#1f2937] px-4 py-2 text-[13px] font-medium ${MAIN} ${HOVER}`}>Cancel</button>
-              <button type="submit" className="rounded-lg bg-[#0A2F44] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#082636]">Save</button>
+              <button type="submit" disabled={saving} className="rounded-lg bg-[#0A2F44] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#082636] disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
             </div>
           </form>
         </div>
@@ -293,7 +316,10 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
             ) : (
               <div className="max-h-[60vh] overflow-y-auto">
                 <SavedDesignRows designs={openList} onOpen={openSaved}
-                  onDelete={(d) => { deleteDesign(element, d.id); setOpenList(listDesigns(element)); }} />
+                  onDelete={async (d) => {
+                    try { await deleteDesign(element, d.id); } catch (err) { flash(err.message); }
+                    setOpenList(listElementDesigns(element));
+                  }} />
               </div>
             )}
             <div className={`flex items-center justify-between border-t border-[#e2e8f0] px-4 py-2 text-[11px] ${SUB} dark:border-[#1f2937]`}>

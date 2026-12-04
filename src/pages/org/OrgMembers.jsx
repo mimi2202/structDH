@@ -23,7 +23,9 @@ export default function OrgMembers({ org, role, members, user, onChange }) {
       || (roleFilter === 'invited' && m.status === 'invited'))
   })
 
-  const report = (res, okText) => {
+  // store calls are async now (server); report waits for the answer
+  const report = async (pending, okText) => {
+    const res = await pending
     setMsg(res.success ? { tone: 'ok', text: okText } : { tone: 'error', text: res.error })
     if (res.success) onChange()
     return res.success
@@ -58,7 +60,8 @@ export default function OrgMembers({ org, role, members, user, onChange }) {
               </thead>
               <tbody className="divide-y divide-[#e2e8f0] dark:divide-[#334155]">
                 {shown.map((m) => {
-                  const manage = !isMe(m) && can(role, 'members.role') && canManage(role, m.role)
+                  // a server invitation's role is fixed until it is accepted
+                  const manage = !isMe(m) && can(role, 'members.role') && canManage(role, m.role) && !m.server_invite_id
                   const account = accountFor(m)
                   return (
                     <tr key={m.id} className="hover:bg-[#f8fafc] dark:hover:bg-[#172030]" data-member={m.email}>
@@ -104,15 +107,29 @@ export default function OrgMembers({ org, role, members, user, onChange }) {
         )}
       </Panel>
 
+      {mayInvite && store.failedInvites(org.id).length > 0 && (
+        <Panel index="02" title={`Failed invitations · ${store.failedInvites(org.id).length}`} bodyClass="divide-y divide-[#e2e8f0] dark:divide-[#334155]">
+          {store.failedInvites(org.id).map((inv) => (
+            <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5" data-failed-invite={inv.email}>
+              <div className="min-w-0">
+                <div className="truncate font-mono text-xs text-[#0F172A] dark:text-white">{inv.email || 'N/A'}</div>
+                {inv.role && <div className="text-[11px] text-[#64748b] dark:text-[#94a3b8]">Role: {roleLabel(inv.role)}</div>}
+              </div>
+              <span className="rounded border border-red-300 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-red-700 dark:border-red-500/40 dark:text-red-400">{inv.status || 'Unknown'}</span>
+            </div>
+          ))}
+        </Panel>
+      )}
+
       {role === 'admin' && (
         <p className="font-mono text-xs text-[#64748b] dark:text-[#94a3b8]">As Admin you can manage Editors and Members. Admins and the Owner are managed by the Owner.</p>
       )}
 
       {inviting && (
-        <InviteModal role={role} options={options} onClose={() => setInviting(false)}
-          onInvite={(email, r) => {
-            const res = store.inviteMember(user, org.id, email, r)
-            if (res.success) { setInviting(false); report(res, `Invitation recorded for ${res.member.email} as ${roleLabel(r)}.`) }
+        <InviteModal role={role} options={options} verify={org.server_id ? store.verifyAccount : null} onClose={() => setInviting(false)}
+          onInvite={async (email, r) => {
+            const res = await store.inviteMember(user, org.id, email, r)
+            if (res.success) { setInviting(false); report(res, `Invitation sent to ${email.trim().toLowerCase()} as ${roleLabel(r)}.`) }
             return res
           }} />
       )}
@@ -136,28 +153,50 @@ export default function OrgMembers({ org, role, members, user, onChange }) {
   )
 }
 
-function InviteModal({ role, options, onClose, onInvite }) {
+// Server organisations (as the web frontend): the email must belong to a
+// registered account; it is checked first and shown before the invitation is sent.
+function InviteModal({ role, options, verify, onClose, onInvite }) {
   const [email, setEmail] = useState('')
   const [r, setR] = useState(options.includes('editor') ? 'editor' : options[0])
   const [error, setError] = useState('')
-  const submit = (e) => {
+  const [sending, setSending] = useState(false)
+  const [account, setAccount] = useState(null)   // verified account
+  const submit = async (e) => {
     e?.preventDefault()
-    const res = onInvite(email, r)
+    if (sending) return
+    setSending(true)
+    if (verify && !account) {
+      const v = await verify(email)
+      setSending(false)
+      if (!v.success) { setError(v.error); return }
+      setAccount(v.account)
+      return
+    }
+    const res = await onInvite(email, r)
+    setSending(false)
     if (!res.success) setError(res.error)
   }
+  const label = sending ? (verify && !account ? 'Checking…' : 'Sending…') : (verify && !account ? 'Check account' : 'Send invitation')
   return (
     <Modal title="Invite member" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" onClick={submit}>Send invitation</Btn></>}>
+      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" onClick={submit} disabled={sending}>{label}</Btn></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Email" error={error}>
-          <TextInput type="email" mono autoFocus value={email} onChange={(e) => { setEmail(e.target.value); setError('') }} placeholder="name@company.com" />
+          <TextInput type="email" mono autoFocus value={email} onChange={(e) => { setEmail(e.target.value); setError(''); setAccount(null) }} placeholder="name@company.com" />
         </Field>
+        {account && (
+          <div className="rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm dark:border-emerald-500/40 dark:bg-emerald-500/10" data-verified-account>
+            <span className="font-medium text-emerald-800 dark:text-emerald-300">Registered account found:</span>{' '}
+            <span className="text-[#0F172A] dark:text-white">{account.username}</span>{' '}
+            <span className="font-mono text-xs text-[#64748b] dark:text-[#94a3b8]">{account.email}</span>
+          </div>
+        )}
         <Field label="Role" hint={ROLE_DEFS[r]?.summary}>
           <Dropdown value={r} onChange={setR} options={options.map((x) => ({ value: x, label: roleLabel(x) }))} />
         </Field>
         {role === 'admin' && <p className="text-xs text-[#64748b]">Admins can invite Editors and Members.</p>}
         <Notice tone="info">
-          No email is sent yet (there is no mail server). The invitation appears for that person under Organisations when they sign in with this email, where they can accept or decline it.
+          {verify ? 'Only people with a Sphere Design Hub account can be invited. ' : ''}An email is sent to that address. The invitation also appears for that person under Organisations when they sign in with this email, where they can accept or decline it.
         </Notice>
       </form>
     </Modal>

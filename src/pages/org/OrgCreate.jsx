@@ -5,9 +5,11 @@ import { useNavigate } from 'react-router-dom'
 import { FiPlus, FiX, FiArrowRight } from 'react-icons/fi'
 import AccountLayout from '../../components/layout/AccountLayout'
 import Dropdown from '../../components/Dropdown'
+import CountryStateFields from './CountryStateFields'
 import { useAuth } from '../../contexts/AuthContext'
 import { useWorkspace } from '../../contexts/WorkspaceContext'
 import * as store from '../../utils/orgStore'
+import { getTokens } from '../../services/accountsApi'
 import { assignableRoles, ROLE_DEFS, roleLabel } from '../../utils/orgRbac'
 import { INDUSTRIES } from './orgFormat'
 import { Panel, RoleBadge, Btn, Field, TextInput, TextArea, Notice } from './orgUi'
@@ -18,7 +20,7 @@ export default function OrgCreate() {
   const { user } = useAuth()
   const { refreshWorkspaces } = useWorkspace()
   const navigate = useNavigate()
-  const [form, setForm] = useState({ name: '', industry: INDUSTRIES[0], country: '', website: '', description: '' })
+  const [form, setForm] = useState({ name: '', industry: INDUSTRIES[0], country: '', state: '', website: '', description: '' })
   const [invites, setInvites] = useState([])
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
@@ -28,6 +30,7 @@ export default function OrgCreate() {
   const validate = () => {
     const e = {}
     if (!form.name.trim()) e.name = 'Give the organisation a name.'
+    if (!form.description.trim()) e.description = 'Describe the organisation (required, as on the web app).'
     const seen = new Set()
     invites.forEach((inv, i) => {
       const em = inv.email.trim().toLowerCase()
@@ -41,13 +44,28 @@ export default function OrgCreate() {
     return !Object.keys(e).length
   }
 
-  const submit = (ev) => {
+  const submit = async (ev) => {
     ev.preventDefault()
-    if (!validate()) return
+    if (!validate() || busy) return
     setBusy(true)
-    const res = store.createOrg(user, form)
+    if (getTokens()?.access) {
+      // only registered accounts can be invited: check them before the organisation is made
+      const e = {}
+      await Promise.all(invites.map(async (inv, i) => {
+        if (!inv.email.trim()) return
+        const v = await store.verifyAccount(inv.email)
+        if (!v.success) e[`inv${i}`] = v.error
+      }))
+      if (Object.keys(e).length) { setErrors(e); setBusy(false); return }
+    }
+    const res = await store.createOrg(user, form)
     if (!res.success) { setErrors({ name: res.error }); setBusy(false); return }
-    invites.filter((i) => i.email.trim()).forEach((i) => store.inviteMember(user, res.org.id, i.email, i.role))
+    const failed = []
+    for (const i of invites.filter((x) => x.email.trim())) {
+      const r = await store.inviteMember(user, res.org.id, i.email, i.role)
+      if (!r.success) failed.push(`${i.email}: ${r.error}`)
+    }
+    if (failed.length) console.warn('Invitations not sent:', failed)
     refreshWorkspaces()
     navigate(`/workspace/${res.org.id}${invites.some((i) => i.email.trim()) ? '?tab=members' : ''}`)
   }
@@ -66,12 +84,12 @@ export default function OrgCreate() {
               <Field label="Industry">
                 <Dropdown value={form.industry} onChange={set('industry')} options={INDUSTRIES.map((i) => ({ value: i, label: i }))} />
               </Field>
-              <Field label="Country"><TextInput value={form.country} onChange={set('country')} placeholder="e.g. United Kingdom" /></Field>
+              <CountryStateFields country={form.country} state={form.state} onChange={(v) => setForm((f) => ({ ...f, ...v }))} />
               <div className="md:col-span-2">
                 <Field label="Website (optional)"><TextInput value={form.website} onChange={set('website')} mono placeholder="company.com" /></Field>
               </div>
               <div className="md:col-span-2">
-                <Field label="Description (optional)"><TextArea rows={3} value={form.description} onChange={set('description')} maxLength={400} /></Field>
+                <Field label="Description" error={errors.description}><TextArea rows={3} value={form.description} onChange={set('description')} maxLength={400} /></Field>
               </div>
             </div>
           </Panel>
@@ -96,14 +114,14 @@ export default function OrgCreate() {
                       className={`rounded p-2 text-[#64748b] hover:bg-[#f1f5f9] dark:hover:bg-[#334155] ${i === 0 ? 'mt-5' : ''}`}><FiX /></button>
                   </div>
                 ))}
-                <Notice tone="info">No email is sent yet. Each person sees the invitation under Organisations when they sign in with that email.</Notice>
+                <Notice tone="info">Each person gets an email, and sees the invitation under Organisations when they sign in with that email.</Notice>
               </div>
             )}
           </Panel>
 
           <div className="flex justify-end gap-2">
             <Btn onClick={() => navigate(-1)}>Cancel</Btn>
-            <Btn type="submit" variant="primary" disabled={busy}>Create organisation <FiArrowRight /></Btn>
+            <Btn type="submit" variant="primary" disabled={busy}>{busy ? 'Creating…' : <>Create organisation <FiArrowRight /></>}</Btn>
           </div>
         </div>
 

@@ -1,18 +1,22 @@
 {
   "cleanUrls": true,
   "trailingSlash": false,
+  "redirects": [
+    { "source": "/terms-of-service", "destination": "/terms", "permanent": true },
+    { "source": "/privacy-policy", "destination": "/privacy", "permanent": true }
+  ],
   "rewrites": [
     {
-      "source": "/(login|signup|forgot-password|dashboard|reports|organisations|structural-input|slab-results|continuous-slab|continuous-slab-results|beam|continuous-beam|beam-results|continuous-beam-results|column-input|column-results|foundation-input|foundation-results|combined-input|combined-results|staircase-design|staircase-results|settings|profile|load-cases|materials|help|new-design|quick-design|saved-designs|external-design|sdh-agent)",
-      "destination": "/app.html"
+      "source": "/(login|signup|forgot-password|dashboard|reports|organisations|structural-input|slab-results|continuous-slab|continuous-slab-results|beam|continuous-beam|beam-results|continuous-beam-results|column-input|column-results|foundation-input|foundation-results|combined-input|combined-results|staircase-design|staircase-results|settings|profile|load-cases|materials|help|new-design|quick-design|saved-designs|external-design|sdh-agent|agent|verify-email|reset-password|community|co-designer|notifications|register|login-2fa|security|change-password|set-password|two-factor|setup-2fa|recovery-codes|account)",
+      "destination": "/app"
     },
     {
-      "source": "/(reset-password|workspace|new-design)/(.*)",
-      "destination": "/app.html"
+      "source": "/(reset-password|workspace|new-design|community)/(.*)",
+      "destination": "/app"
     },
     {
       "source": "/workspace",
-      "destination": "/app.html"
+      "destination": "/app"
     }
   ]
 }

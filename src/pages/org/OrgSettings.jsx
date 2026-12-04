@@ -2,14 +2,15 @@
 // delete (Owner), leave (everyone but the Owner).
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FiSave, FiRepeat, FiLogOut, FiTrash2 } from 'react-icons/fi'
+import { FiSave, FiRepeat, FiLogOut, FiTrash2, FiX } from 'react-icons/fi'
 import Dropdown from '../../components/Dropdown'
+import CountryStateFields from './CountryStateFields'
 import * as store from '../../utils/orgStore'
 import { can, roleLabel } from '../../utils/orgRbac'
 import { INDUSTRIES } from './orgFormat'
 import { Panel, Btn, Field, TextInput, TextArea, Notice, Modal, ConfirmLabel } from './orgUi'
 
-const pick = (o) => ({ name: o.name || '', industry: o.industry || '', country: o.country || '', website: o.website || '', description: o.description || '' })
+const pick = (o) => ({ name: o.name || '', industry: o.industry || '', country: o.country || '', state: o.state || '', website: o.website || '', description: o.description || '' })
 
 export default function OrgSettings({ org, role, members, projects, user, onChange }) {
   const navigate = useNavigate()
@@ -20,9 +21,9 @@ export default function OrgSettings({ org, role, members, projects, user, onChan
   const dirty = JSON.stringify(form) !== JSON.stringify(pick(org))
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? e.target.value : e }))
 
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault()
-    const res = store.updateOrg(user, org.id, form)
+    const res = await store.updateOrg(user, org.id, form)
     setMsg(res.success ? { tone: 'ok', text: 'Organisation details saved.' } : { tone: 'error', text: res.error })
     if (res.success) onChange()
   }
@@ -40,7 +41,7 @@ export default function OrgSettings({ org, role, members, projects, user, onChan
             <Dropdown value={form.industry} onChange={set('industry')} disabled={!editable} placeholder="Select industry"
               options={INDUSTRIES.map((i) => ({ value: i, label: i }))} />
           </Field>
-          <Field label="Country"><TextInput value={form.country} onChange={set('country')} disabled={!editable} placeholder="e.g. United Kingdom" /></Field>
+          <CountryStateFields country={form.country} state={form.state} onChange={(v) => setForm((f) => ({ ...f, ...v }))} disabled={!editable} />
           <Field label="Website"><TextInput value={form.website} onChange={set('website')} disabled={!editable} mono placeholder="company.com" /></Field>
           <div className="md:col-span-2">
             <Field label="Description"><TextArea rows={3} value={form.description} onChange={set('description')} disabled={!editable} maxLength={400} /></Field>
@@ -55,7 +56,15 @@ export default function OrgSettings({ org, role, members, projects, user, onChan
       </Panel>
 
       <Panel index="02" title="Ownership and membership" bodyClass="divide-y divide-[#e2e8f0] dark:divide-[#334155]">
-        {role === 'owner' ? (
+        {role === 'owner' && org.pending_transfer ? (
+          <Row title="Ownership offered"
+            text={`Waiting for ${org.pending_transfer.to_user} to accept. It moves when they accept from their invitations; you then become an Admin.`}
+            action={<Btn onClick={async () => {
+              const res = await store.cancelTransfer(user, org.id)
+              setMsg(res.success ? { tone: 'ok', text: 'Ownership offer withdrawn.' } : { tone: 'error', text: res.error })
+              if (res.success) onChange()
+            }}><FiX /> Withdraw offer</Btn>} />
+        ) : role === 'owner' ? (
           <Row title="Transfer ownership"
             text={candidates.length
               ? 'Hand the organisation to another active member. You become an Admin.'
@@ -76,19 +85,23 @@ export default function OrgSettings({ org, role, members, projects, user, onChan
             <span className="font-mono">03</span> Danger zone
           </header>
           <Row title="Delete organisation"
-            text={`Removes the organisation, its ${members.length} membership(s)/invitation(s) and its audit log. ${projects.length} project(s) are kept and become personal projects of whoever created them.`}
-            action={<Btn variant="danger" onClick={() => setDialog('delete')}><FiTrash2 /> Delete</Btn>} />
+            text={org.server_id
+              ? (projects.length
+                ? `It still has ${projects.length} project(s). All projects must be deleted or moved out before the organisation can be deleted.`
+                : `Removes the organisation, its ${members.length} membership(s)/invitation(s) and its audit log.`)
+              : `Removes the organisation, its ${members.length} membership(s)/invitation(s) and its audit log. ${projects.length} project(s) are kept and become personal projects of whoever created them.`}
+            action={<Btn variant="danger" disabled={!!org.server_id && projects.length > 0} onClick={() => setDialog('delete')}><FiTrash2 /> Delete</Btn>} />
         </section>
       )}
 
       {dialog === 'transfer' && <TransferDialog org={org} user={user} candidates={candidates} onClose={() => setDialog(null)}
-        onDone={(name) => { setDialog(null); setMsg({ tone: 'ok', text: `Ownership transferred to ${name}. You are now an Admin.` }); onChange() }} />}
+        onDone={(name, pending) => { setDialog(null); setMsg({ tone: 'ok', text: pending ? `Ownership offered to ${name}. It moves when they accept (under Organisations); you then become an Admin.` : `Ownership transferred to ${name}. You are now an Admin.` }); onChange() }} />}
 
       {dialog === 'leave' && (
         <Modal title="Leave organisation" onClose={() => setDialog(null)}
           footer={<><Btn onClick={() => setDialog(null)}>Cancel</Btn>
-            <Btn variant="danger" onClick={() => {
-              const res = store.leaveOrg(user, org.id)
+            <Btn variant="danger" onClick={async () => {
+              const res = await store.leaveOrg(user, org.id)
               if (res.success) { onChange(); navigate('/organisations') } else { setDialog(null); setMsg({ tone: 'error', text: res.error }) }
             }}>Leave</Btn></>}>
           <p>Leave <strong>{org.name}</strong>? You will need a new invitation to come back.</p>
@@ -96,9 +109,9 @@ export default function OrgSettings({ org, role, members, projects, user, onChan
       )}
 
       {dialog === 'delete' && <DeleteDialog org={org} projects={projects} onClose={() => setDialog(null)}
-        onConfirm={() => {
-          const res = store.deleteOrg(user, org.id)
-          if (res.success) { onChange(); navigate('/organisations', { state: { notice: `${org.name} deleted. ${res.movedProjects} project(s) moved to personal.` } }) }
+        onConfirm={async () => {
+          const res = await store.deleteOrg(user, org.id)
+          if (res.success) { onChange(); navigate('/organisations', { state: { notice: `${org.name} deleted.${res.movedProjects ? ` ${res.movedProjects} project(s) moved to personal.` : ''}` } }) }
           else { setDialog(null); setMsg({ tone: 'error', text: res.error }) }
         }} />}
     </div>
@@ -126,9 +139,9 @@ function TransferDialog({ org, user, candidates, onClose, onDone }) {
   return (
     <Modal title="Transfer ownership" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" disabled={!ok} onClick={() => {
-          const res = store.transferOwnership(user, org.id, to)
-          if (res.success) onDone(target.name); else setError(res.error)
+        <Btn variant="primary" disabled={!ok} onClick={async () => {
+          const res = await store.transferOwnership(user, org.id, to)
+          if (res.success) onDone(target.name, res.pending); else setError(res.error)
         }}>Transfer ownership</Btn></>}>
       <Field label="New owner">
         <Dropdown value={to} onChange={setTo} placeholder="Select an active member"

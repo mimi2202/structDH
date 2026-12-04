@@ -3,12 +3,13 @@
 // (Old pages/SavedDesigns.jsx kept on disk, unrouted.)
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { FiSearch, FiExternalLink, FiTrash2, FiFileText } from 'react-icons/fi'
+import { FiSearch, FiExternalLink, FiTrash2, FiFileText, FiShare2 } from 'react-icons/fi'
 import AccountLayout from '../../components/layout/AccountLayout'
 import Dropdown from '../../components/Dropdown'
 import { useAuth } from '../../contexts/AuthContext'
 import { useWorkspace } from '../../contexts/WorkspaceContext'
-import { listAllDesigns, deleteDesign, designRoute, designState, ELEMENTS } from '../../utils/savedDesigns'
+import { listAllDesigns, deleteDesign, openDesign, ELEMENTS } from '../../utils/savedDesigns'
+import useStoreRefresh from '../../utils/useStoreRefresh'
 import { ALL_WS, projectWsId } from '../../utils/projects'
 import { Panel, Btn, TextInput, Modal, Th, Empty } from '../org/orgUi'
 import { fmtTs } from '../org/orgFormat'
@@ -24,6 +25,8 @@ export default function SavedDesignsPage() {
   const [scope, setScope] = useState('all')
   const [element, setElement] = useState('all')
   const [deleting, setDeleting] = useState(null)
+  const [msg, setMsg] = useState('')
+  useStoreRefresh()   // re-render when a server sync brings changes
 
   const projects = listUserProjects(ALL_WS)
   const projectById = Object.fromEntries(projects.map((p) => [p.id, p]))
@@ -31,11 +34,14 @@ export default function SavedDesignsPage() {
   const rows = designs.filter((d) => `${d.name} ${d.subtitle || ''} ${projectById[d.project_id]?.name || ''}`.toLowerCase().includes(q.trim().toLowerCase())
     && (scope === 'all' || (scope === QUICK ? !d.project_id : d.project_id === scope))
     && (element === 'all' || d.element === element))
-  const mine = (d) => !d.owner_id || d.owner_id === user?.id
+  // who saved it; server designs also the project's Owner / Admin
+  const owns = (d) => !d.owner_id || d.owner_id === user?.id
+  const mine = (d) => owns(d) || !!d.can_delete
 
   return (
     <AccountLayout title="Saved Designs" subtitle="Every design you have saved, in projects and as quick designs">
       <div className="space-y-4 p-4 sm:p-8">
+        {msg && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{msg}</p>}
         <Panel index="01" title={`Saved designs · ${rows.length}`} bodyClass=""
           actions={<Link to="/reports"><Btn size="sm"><FiFileText /> Reports &amp; packages</Btn></Link>}>
           <div className="grid grid-cols-1 gap-2 border-b border-[#e2e8f0] p-3 dark:border-[#334155] md:grid-cols-[1fr_13rem_12rem]">
@@ -81,7 +87,8 @@ export default function SavedDesignsPage() {
                         <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-[#64748b] dark:text-[#94a3b8]">{fmtTs(d.saved_at)}</td>
                         <td className="px-4 py-2.5">
                           <div className="flex justify-end gap-1.5">
-                            <Btn size="sm" onClick={() => navigate(designRoute(d, d.element), { state: designState(d) })}><FiExternalLink /> Open</Btn>
+                            <Btn size="sm" onClick={async () => { const e = await openDesign(navigate, d); if (e) setMsg(e) }}><FiExternalLink /> Open</Btn>
+                            {owns(d) && <Btn size="sm" title="Publish to the Community" onClick={() => navigate(`/community/new?kind=design&design=${encodeURIComponent(`${d.element}:${d.id}`)}`)}><FiShare2 /> Share</Btn>}
                             {mine(d) && <Btn size="sm" variant="dangerOutline" aria-label="Delete design" onClick={() => setDeleting(d)}><FiTrash2 /></Btn>}
                           </div>
                         </td>
@@ -98,7 +105,7 @@ export default function SavedDesignsPage() {
       {deleting && (
         <Modal title="Delete design" onClose={() => setDeleting(null)}
           footer={<><Btn onClick={() => setDeleting(null)}>Cancel</Btn>
-            <Btn variant="danger" onClick={() => { deleteDesign(deleting.element, deleting.id); setDeleting(null); setVersion((v) => v + 1) }}>Delete</Btn></>}>
+            <Btn variant="danger" onClick={async () => { try { await deleteDesign(deleting.element, deleting.id) } catch (e) { setMsg(e.message) } setDeleting(null); setVersion((v) => v + 1) }}>Delete</Btn></>}>
           <p>Delete “{deleting.name || 'Untitled design'}”? The saved result and its report are removed from this browser.</p>
         </Modal>
       )}

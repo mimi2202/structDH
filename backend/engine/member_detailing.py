@@ -45,6 +45,12 @@ def _mark(i: int) -> str:
     return f"{i:02d}"
 
 
+def _slab_count(length_mm: float, s: float) -> int:
+    """Bars in a slab layer: number of spaces over the dimension (rounded up so
+    the spacing is never exceeded) + 1, e.g. 5000 / 250 = 20 spaces -> 21 bars."""
+    return int(math.ceil(max(length_mm, 0) / s - 1e-9)) + 1
+
+
 def _area(phi: float) -> float:
     return math.pi * phi ** 2 / 4
 
@@ -235,7 +241,7 @@ def continuous_slab_detailing(*, spans_mm: List[float], h: float, cover: float, 
     mk = 1
     for j, L in enumerate(spans_mm):
         phi, s = spans[j]["phi"], spans[j]["s"]
-        nb = bar_count(W, cover, s)
+        nb = _slab_count(W, s)
         ext_int = max(10 * phi, 100.0)
         ends, legs = [], {}
         for side, i in (("L", j), ("R", j + 1)):
@@ -276,7 +282,7 @@ def continuous_slab_detailing(*, spans_mm: List[float], h: float, cover: float, 
         phi, s = supports[i]["phi"], supports[i]["s"]
         if not phi or not s:
             continue
-        nt = bar_count(W, cover, s)
+        nt = _slab_count(W, s)
         if i in (0, n):
             L = spans_mm[0] if i == 0 else spans_mm[-1]
             fixed = end_fixed[0 if i == 0 else 1]
@@ -352,7 +358,7 @@ def slab_panel_detailing(*, slab_type: str, lx_mm: float, ly_mm: Optional[float]
     def bottom_bars(dirn, span, across, bar, cont_ends):
         nonlocal mk
         phi, s = bar["phi"], bar["s"]
-        n = int(math.floor(max(across - a - 2 * 50, 0) / s + 1e-9)) + 1    # between support faces, from 50 mm
+        n = _slab_count(across, s)    # spaces over the panel dimension + 1
         ext = []
         for k in range(2):
             continuous = (cont_ends == 2) or (cont_ends == 1 and k == 0)
@@ -368,7 +374,7 @@ def slab_panel_detailing(*, slab_type: str, lx_mm: float, ly_mm: Optional[float]
     def top_edge(dirn, span, along, bar, which, fixed):
         nonlocal mk
         phi, s = bar["phi"], bar["s"]
-        n = int(math.floor(max(along - a - 2 * 50, 0) / s + 1e-9)) + 1
+        n = _slab_count(along, s)
         if fixed:
             reach = 0.30 * span
             length = a + 2 * reach
@@ -389,7 +395,7 @@ def slab_panel_detailing(*, slab_type: str, lx_mm: float, ly_mm: Optional[float]
         bottom_bars("x", Lx, LyP, bottom_x, x_cont_ends)
         As_main = _area(bottom_x["phi"]) * 1000 / bottom_x["s"]
         dist = _dist_bars(As_main, h)
-        nd = int(math.floor(max(Lx - a - 100, 0) / dist["spacing"] + 1e-9)) + 1
+        nd = _slab_count(Lx, dist["spacing"])
         m = _mark(mk); mk += 1
         r = schedule_row(m, dist["phi"], nd, n_members, "00", {"A": LyP - 2 * cover}, "bottom distribution bars (along the width)")
         r["callout"] = f"{nd}-Y{dist['phi']:.0f}-{m}-{dist['spacing']:.0f}"
@@ -400,7 +406,9 @@ def slab_panel_detailing(*, slab_type: str, lx_mm: float, ly_mm: Optional[float]
         for k, which in ((0, "start"), (1, "end")):
             cont = (x_cont_ends == 2) or (x_cont_ends == 1 and k == 0)
             if cont or not cantilever:
-                top_edge("x", Lx, LyP, tb if cont else {"phi": 10, "s": min(tb["s"] * 2, 2 * h, 250)}, which, cont)
+                # simple edges: the designed top steel (bar and spacing as in the
+                # results, e.g. the designer's spacing); nominal Y10 only when none
+                top_edge("x", Lx, LyP, tb if (cont or top_x) else {"phi": 10, "s": min(tb["s"] * 2, 2 * h, 250)}, which, cont)
         if not ly_mm:
             warnings.append("One-way slab: schedule for a 1 m wide strip (no panel width entered).")
         # anchorage at simple edges
@@ -426,6 +434,7 @@ def slab_panel_detailing(*, slab_type: str, lx_mm: float, ly_mm: Optional[float]
         if x_cont_ends < 2 and y_cont_ends < 2:
             warnings.append("Corners where two discontinuous edges meet: provide torsion reinforcement (EC2 9.3.1.3) if the corner is held down; not scheduled here.")
 
+    rows, groups = _merge_identical_top(rows, groups, n_members)
     status = "OK" if all(x["status"] == "OK" for x in anchorage) else "NOT OK"
     det = {
         "element": "slab", "status": status, "warnings": warnings, "anchorage": anchorage,
@@ -436,10 +445,59 @@ def slab_panel_detailing(*, slab_type: str, lx_mm: float, ly_mm: Optional[float]
     det["report_rows"] = _report(det, [
         "Panel dimensions between support centrelines; bars stop at the end cover at discontinuous edges and max(10φ, 100) beyond the face at continuous edges.",
         "Top bars over continuous edges: 0.30 x short span each side of the support centreline (simplified rule).",
-        "Top bars at discontinuous edges: ≥ 25 % of the span steel, 0.20 x short span beyond the face, bent down (EC2 9.3.1.2(2)).",
+        "Top bars at discontinuous edges: the designed top steel (one-way), or ≥ 25 % of the span steel (two-way), 0.20 x short span beyond the face, bent down (EC2 9.3.1.2(2)).",
         "Where a direction has one continuous edge, it is drawn at the start (x = 0 / y = 0).",
+        "Number of bars = panel dimension / spacing, rounded up, + 1 (e.g. 5000 / 250 = 20 spaces -> 21 bars).",
+        "Identical top bars at the two edges of one direction share a mark; x and y bars are marked separately.",
     ])
     return det
+
+
+def _merge_identical_top(rows: List[Dict], groups: List[Dict], n_members: int):
+    """Top bars at the two edges of one direction that are the same bar (size,
+    spacing, shape, dimensions) get one mark with both edges' bars counted;
+    x and y bars always keep their own marks. Marks are then renumbered 01, 02, ..."""
+    by_mark = {r["mark"]: r for r in rows}
+    out_rows, merged_into = [], {}
+    for g in groups:
+        r = by_mark[g["mark"]]
+        if g["layer"] == "top":
+            key = (g["dir"], r["phi_mm"], r.get("spacing_mm"), r["shape_code"], tuple(sorted(r["dims_mm"].items())))
+            prev = next((x for x in out_rows if x.get("_key") == key), None)
+            if prev is not None:
+                prev["_n"] += r["n_bars"]
+                prev["_edges"].append(g["edge"])
+                merged_into[g["mark"]] = prev["mark"]
+                continue
+            out_rows.append({**r, "_key": key, "_n": r["n_bars"], "_edges": [g["edge"]], "_desc": r["description"]})
+        else:
+            out_rows.append({**r, "_key": None, "_n": r["n_bars"], "_edges": [], "_desc": r["description"]})
+    renum = {}
+    final = []
+    for i, r in enumerate(out_rows, start=1):
+        m = _mark(i)
+        renum[r["mark"]] = m
+        desc = r["_desc"]
+        if len(r["_edges"]) > 1:
+            desc = desc.replace(f" {r['_edges'][0]})", " both edges)").replace(f"({r['_key'][0]} both edges)", f"({r['_key'][0]}, both edges)")
+        dims = {k: float(v) for k, v in r["dims_mm"].items()}
+        row = schedule_row(m, r["phi_mm"], r["_n"], n_members, r["shape_code"], dims, desc)
+        s_ = r.get("spacing_mm")
+        row["spacing_mm"] = s_
+        row["callout"] = f"{r['_n']}-Y{r['phi_mm']:.0f}-{m}" + (f"-{s_:.0f}" if s_ else "")
+        final.append(row)
+    for old, tgt in merged_into.items():
+        renum[old] = renum[tgt]
+    by_new = {r["mark"]: r for r in final}
+    new_groups = []
+    for g in groups:
+        m = renum[g["mark"]]
+        r = by_new[m]
+        lay = "B" if g["layer"] == "bottom" else "T"
+        new_groups.append({**g, "mark": m, "label": f"{r['callout']} ({lay})", "edges_with_mark": None})
+    for g in new_groups:
+        g["edges_with_mark"] = [x.get("edge") for x in new_groups if x["mark"] == g["mark"] and x.get("edge")]
+    return final, new_groups
 
 
 # ------------------------------------------------------------------ column

@@ -11,7 +11,7 @@ export const ROLE_DEFS = {
   },
   admin: {
     label: 'Admin',
-    summary: 'Runs the organisation day to day: members, roles below Admin, settings and all projects.',
+    summary: 'Runs the organisation day to day: invites members and manages Editors and Members; creates projects and moves their own projects in.',
   },
   editor: {
     label: 'Editor',
@@ -29,16 +29,19 @@ export const RANK = { owner: 4, admin: 3, editor: 2, member: 1 };
 const P = (label, group, roles) => ({ label, group, roles });
 export const PERMISSIONS = {
   'org.view': P('View organisation, members and projects', 'Organisation', ['owner', 'admin', 'editor', 'member']),
-  'org.edit': P('Edit organisation details', 'Organisation', ['owner', 'admin']),
+  'org.edit': P('Edit organisation details', 'Organisation', ['owner']),   // server: Owner only (PATCH)
   'org.audit': P('View audit log', 'Organisation', ['owner', 'admin']),
   'org.transfer': P('Transfer ownership', 'Organisation', ['owner']),
   'org.delete': P('Delete organisation', 'Organisation', ['owner']),
   'members.invite': P('Invite members', 'Members', ['owner', 'admin']),
   'members.role': P('Change member roles', 'Members', ['owner', 'admin']),
   'members.remove': P('Remove members, revoke invitations', 'Members', ['owner', 'admin']),
-  'project.create': P('Create projects / move projects in', 'Projects', ['owner', 'admin', 'editor']),
+  // projects: the web frontend's / API's rules. A project's own owner may also
+  // delete it, and only its owner moves it (into an organisation where they are Owner or Admin).
+  'project.create': P('Create projects', 'Projects', ['owner', 'admin', 'editor']),
+  'project.move': P('Move your own projects in', 'Projects', ['owner', 'admin']),
   'project.edit': P('Edit projects and run designs', 'Projects', ['owner', 'admin', 'editor']),
-  'project.delete': P('Delete projects', 'Projects', ['owner', 'admin']),
+  'project.delete': P('Delete any project', 'Projects', ['owner']),
 };
 
 export const can = (role, perm) => !!role && !!PERMISSIONS[perm]?.roles.includes(role);
@@ -59,10 +62,12 @@ export const assignableRoles = (actorRole) => {
   return [];
 };
 
-export const roleLabel = (role) => ROLE_DEFS[role]?.label || role || '-';
+export const roleLabel = (role) => ROLE_DEFS[role]?.label || (role ? role[0].toUpperCase() + role.slice(1) : '-');   // e.g. a project Viewer
 
 // Short, stable reference shown in the UI ("ORG-LZ4K2Q").
 export const orgCode = (id) => {
+  const srv = String(id || '').match(/^srv-(\d+)$/);   // server organisations: their server number
+  if (srv) return `ORG-${srv[1].padStart(4, '0')}`;
   const tail = String(id || '').replace(/^ws-/, '');
   const n = Number(tail);
   return 'ORG-' + (Number.isFinite(n) && n > 0 ? n.toString(36) : tail).slice(-6).toUpperCase();

@@ -16,10 +16,14 @@ import {
   FiShield,
   FiSave,
   FiUpload,
+  FiDownloadCloud,
+  FiUsers,
+  FiCpu,
 } from 'react-icons/fi'
 import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
 import NotificationBell from '../notifications/NotificationBell'
+import AppTour from '../tour/AppTour'
 import UserMenu, { Avatar } from '../ui/UserMenu'
 import { PERSONAL_WS, ALL_WS } from '../../utils/projects'
 import { endQuickDesign } from '../../utils/designMode'
@@ -28,7 +32,7 @@ import { endQuickDesign } from '../../utils/designMode'
 // Design, New Project, Projects, ...) and the header with notifications and
 // the account menu. Used by the dashboard and the account pages (Profile,
 // Settings, Help) so they do not show the element sidebar: elements are
-// reached through New Design / a project, not from these pages.
+// reached through Quick Design / a project, not from these pages.
 const AccountLayout = ({ title, subtitle, children }) => {
   const { user, logout } = useAuth()
   const { isDarkMode, toggleDarkMode } = useTheme()
@@ -61,11 +65,14 @@ const AccountLayout = ({ title, subtitle, children }) => {
   const tabs = [
     { name: 'Dashboard', icon: FiGrid, path: '/dashboard' },
     { name: 'Organization', icon: FiShield, path: '/organisations', match: /^\/(organisations|workspace\/(?!personal|all)[^/]+(\/(members|team|settings))?$|workspace\/create)/ },
-    { name: 'New Design', icon: FiEdit3, path: '/quick-design' },
+    { name: 'Quick Design', icon: FiEdit3, path: '/quick-design' },
+    { name: 'Co-designer', icon: FiCpu, path: '/co-designer' },
     { name: 'New Project', icon: FiPlus, path: `/workspace/${PERSONAL_WS}/projects/new` },
     { name: 'Projects', icon: FiFolder, path: `/workspace/${ALL_WS}/projects` },
     { name: 'Reports', icon: FiFileText, path: '/reports' },
+    { name: 'Community', icon: FiUsers, path: '/community', match: /^\/community(\/|$)/ },
     { name: 'External Design', icon: FiUpload, path: '/external-design' },
+    { name: 'SDH Extensions', icon: FiDownloadCloud, path: '/agent', match: /^\/(agent|sdh-agent)$/ },
     { name: 'Help', icon: FiHelpCircle, path: '/help' },
     { name: 'Saved Designs', icon: FiSave, path: '/saved-designs' },
   ].map((t) => ({ ...t, active: t.match ? t.match.test(location.pathname) : location.pathname === t.path }))
@@ -92,13 +99,15 @@ const AccountLayout = ({ title, subtitle, children }) => {
         </div>
 
         {/* Desktop Navigation */}
-        <nav className="flex-1 min-h-0 overflow-y-auto p-4">
+        <nav className={`flex-1 min-h-0 overflow-y-auto ${isSidebarOpen ? 'p-4' : 'px-3 py-4'}`}>
           <ul className="space-y-2">
             {tabs.map((tab) => (
               <li key={tab.name}>
                 <Link
                   to={tab.path}
-                  className={`flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
+                  data-tour={tab.path}
+                  // collapsed: icon centred in its highlight (the padding used to push it off-centre)
+                  className={`flex items-center rounded-lg py-3 transition-colors ${isSidebarOpen ? 'space-x-3 px-4' : 'justify-center px-0'} ${
                     tab.active
                       ? 'bg-[#0A2F44] text-white'
                       : 'text-[#6b7280] dark:text-[#9ca3af] hover:bg-[#f3f4f6] dark:hover:bg-[#374151] hover:text-[#0A2F44] dark:hover:text-[#cce1eb]'
@@ -177,6 +186,8 @@ const AccountLayout = ({ title, subtitle, children }) => {
         {/* Desktop Sidebar Toggle */}
         <button
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+          aria-label={isSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+          title={isSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
           className="hidden md:flex absolute items-center justify-center w-6 h-6 bg-white dark:bg-[#1f2937] border border-[#e5e7eb] dark:border-[#374151] rounded-full shadow-md hover:shadow-lg transition-all cursor-pointer"
           style={{
             left: isSidebarOpen ? 'calc(16rem - 12px)' : 'calc(5rem - 12px)',
@@ -294,14 +305,15 @@ const AccountLayout = ({ title, subtitle, children }) => {
               </div>
             </div>
             <div className="flex items-center space-x-3">
-              <NotificationBell />
-              <UserMenu size="lg" />
+              <div data-tour="bell"><NotificationBell /></div>
+              <div data-tour="account"><UserMenu size="lg" /></div>
             </div>
           </div>
         </div>
 
         {children}
       </div>
+      <AppTour />
     </div>
   )
 }

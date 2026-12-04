@@ -1,6 +1,6 @@
 // /organisations — the organisations you belong to, and invitations waiting
 // for your email.
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { FiPlus, FiCheck, FiX, FiChevronRight } from 'react-icons/fi'
 import AccountLayout from '../../components/layout/AccountLayout'
@@ -19,14 +19,26 @@ export default function OrgHome() {
   const [, setVersion] = useState(0)
   const [msg, setMsg] = useState(location.state?.notice ? { tone: 'ok', text: location.state.notice } : null)
 
-  const orgs = store.listOrgsForUser(user)
-  const invites = store.listInvitesForUser(user)
+  // re-read when the browser copy changes, and fetch the latest on open
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1)
+    window.addEventListener(store.ORG_EVENT, bump)
+    store.syncOrgs(user)
+    return () => window.removeEventListener(store.ORG_EVENT, bump)
+  }, [user])
 
-  const act = (res, okText, go) => {
+  const orgs = store.listOrgsForUser(user)
+  const invites = store.listInvitesForUser(user).filter((v) => v.kind !== 'project')   // project invitations (external collaborators): bell and /notifications
+  const [acting, setActing] = useState(null)
+
+  const act = async (pending, okText, go, key) => {
+    setActing(key)
+    const res = await pending
+    setActing(null)
     setMsg(res.success ? { tone: 'ok', text: okText } : { tone: 'error', text: res.error })
     setVersion((v) => v + 1)
     refreshWorkspaces()
-    if (res.success && go) navigate(go)
+    if (res.success && go) navigate(typeof go === 'function' ? go(res) : go)
   }
 
   return (
@@ -39,14 +51,17 @@ export default function OrgHome() {
             {invites.map((inv) => (
               <div key={inv.id} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-invite={inv.org.name}>
                 <div className="text-sm">
-                  <div className="font-medium text-[#0F172A] dark:text-white">{inv.org.name} <span className="ml-1 font-mono text-xs text-[#94a3b8]">{orgCode(inv.org.id)}</span></div>
+                  <div className="font-medium text-[#0F172A] dark:text-white">{inv.org.name} {inv.org.id && <span className="ml-1 font-mono text-xs text-[#94a3b8]">{orgCode(inv.org.id)}</span>}</div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[#64748b] dark:text-[#94a3b8]">
-                    <RoleBadge role={inv.role} /> invited by {inv.invited_by_name || 'a member'} on <span className="font-mono">{fmtDate(inv.invited_at)}</span>
+                    {inv.kind === 'transfer'
+                      ? <>{inv.invited_by_name || 'The Owner'} offers you <RoleBadge role="owner" /> ownership (they become Admin)</>
+                      : <><RoleBadge role={inv.role} /> invited by {inv.invited_by_name || 'a member'}</>}
+                    {inv.invited_at && <> on <span className="font-mono">{fmtDate(inv.invited_at)}</span></>}
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <Btn size="sm" onClick={() => act(store.declineInvite(user, inv.id), `Declined the invitation to ${inv.org.name}.`)}><FiX /> Decline</Btn>
-                  <Btn size="sm" variant="primary" onClick={() => act(store.acceptInvite(user, inv.id), `You joined ${inv.org.name} as ${roleLabel(inv.role)}.`, `/workspace/${inv.org.id}`)}><FiCheck /> Accept</Btn>
+                  <Btn size="sm" disabled={!!acting} onClick={() => act(store.declineInvite(user, inv.id), `Declined the ${inv.kind === 'transfer' ? 'ownership of' : 'invitation to'} ${inv.org.name}.`, null, inv.id)}><FiX /> Decline</Btn>
+                  <Btn size="sm" variant="primary" disabled={!!acting} onClick={() => act(store.acceptInvite(user, inv.id), inv.kind === 'transfer' ? `You now own ${inv.org.name}.` : `You joined ${inv.org.name} as ${roleLabel(inv.role)}.`, (res) => (res.orgId || inv.org.id ? `/workspace/${res.orgId || inv.org.id}` : '/organisations'), inv.id)}><FiCheck /> {acting === inv.id ? 'Working…' : 'Accept'}</Btn>
                 </div>
               </div>
             ))}
