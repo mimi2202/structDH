@@ -22,7 +22,7 @@ const GUIDES = [
   {
     q: "Co-designer: showing it a drawing, photo or PDF",
     a: [
-      "Use File in the message box, or paste or drop the file there. It reads PNG, JPG, WEBP, PDF and Word (.docx) files, up to 4 files of 15 MB with one message. Of a long PDF the first 8 pages are read. For CAD files, export the drawing to PDF first.",
+      "Press + in the message box and choose Upload a file, or paste or drop the file there. It reads PNG, JPG, WEBP, PDF and Word (.docx) files, up to 4 files of 15 MB with one message. Of a long PDF the first 8 pages are read. For CAD files, export the drawing to PDF first.",
       "The Co-designer lists what it read and marks what is unclear. It can misread a drawing, so check every dimension, bar and load before you design from them.",
       "Small text reads best from a PDF export or a close crop. The newest 8 pages in a conversation stay visible to it; attach an older drawing again if you need it.",
       "Files are sent to the AI model that answers you, so leave out drawings you are not allowed to share.",

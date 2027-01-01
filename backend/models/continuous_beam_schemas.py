@@ -87,6 +87,7 @@ class CBSpanResult(BaseModel):
     w_service: float
     m_sagging: float
     bottom_steel: Dict
+    governing: str = ""                   # load arrangement (EC2 5.1.3) that governs m_sagging
 
 
 class CBSupportResult(BaseModel):
@@ -96,6 +97,7 @@ class CBSupportResult(BaseModel):
     shear: float
     top_steel: Dict
     links: Dict
+    governing: str = ""                   # load arrangement that governs m_hogging
 
 
 class CBMaterialsOut(BaseModel):
@@ -140,8 +142,10 @@ class CBSLS(BaseModel):
 class CBReaction(BaseModel):
     index: int
     label: str
-    reaction: float
+    reaction: float                       # ULS, all spans loaded (these add up to the total load)
     percent: float
+    reaction_max: Optional[float] = None  # largest / smallest over the load arrangements
+    reaction_min: Optional[float] = None
 
 
 class ReportRow(BaseModel):
@@ -190,4 +194,5 @@ class ContinuousBeamResult(BaseModel):
     warnings: List[str]
     notes: List[str]
     bar_selection: Optional[Dict] = None   # set when auto_bars was on
+    arrangements: Optional[List[Dict]] = None   # moments under each load arrangement (EC2 5.1.3)
     detailing: Optional[Dict] = None       # engine/member_detailing.py

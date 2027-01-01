@@ -82,7 +82,7 @@ const AccountLayout = ({ title, subtitle, children }) => {
       {/* Desktop Sidebar */}
       <div
         // sticky: stays on screen (logo, menu, account, theme, logout) while the page scrolls
-        className={`hidden md:flex sticky top-0 h-screen self-start flex-shrink-0 bg-white dark:bg-[#1f2937] border-r border-[#e5e7eb] dark:border-[#374151] flex-col transition-all duration-300 ${
+        className={`hidden md:flex sticky top-0 z-20 h-screen self-start flex-shrink-0 bg-white dark:bg-[#1f2937] border-r border-[#e5e7eb] dark:border-[#374151] flex-col transition-all duration-300 ${
           isSidebarOpen ? 'w-64' : 'w-20'
         }`}
       >

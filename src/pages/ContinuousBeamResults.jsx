@@ -97,14 +97,21 @@ export default function ContinuousBeamResults() {
           <Loading lengths={summary.span_lengths} wk={w_k} />
         </Card>
         <Card n="3" title="Support Reactions (kN)">
-          <Tbl head={["Support", "Reaction ↑", "% Load"]} rows={reactions.map((r) => [`S${r.index} (${r.label})`, r.reaction, `${r.percent}%`])} foot={["Total", totalReaction.toFixed(1), ""]} />
+          {reactions[0]?.reaction_max != null ? (
+            <>
+              <Tbl head={["Support", "All loaded", "%", "Max", "Min"]} rows={reactions.map((r) => [`S${r.index} (${r.label})`, r.reaction, `${r.percent}%`, r.reaction_max, r.reaction_min])} foot={["Total", totalReaction.toFixed(1), "", "", ""]} />
+              <p className={`mt-2 text-[11px] ${SUB}`}>ULS. Max / Min: over the load arrangements (EC2 5.1.3); use Max for the column or wall below.</p>
+            </>
+          ) : (
+            <Tbl head={["Support", "Reaction ↑", "% Load"]} rows={reactions.map((r) => [`S${r.index} (${r.label})`, r.reaction, `${r.percent}%`])} foot={["Total", totalReaction.toFixed(1), ""]} />
+          )}
         </Card>
 
-        <Card n="4" title="Bending Moment Diagram (Design)">
+        <Card n="4" title="Bending Moment Envelope (Design)">
           <BMD spans={spans} supports={supports} />
           <Legend items={[["Hogging (−)", HOG], ["Sagging (+)", SAG]]} />
         </Card>
-        <Card n="5" title="Shear Force Diagram (Design)">
+        <Card n="5" title="Shear Force Envelope (Design)">
           <SFD spans={spans} supports={supports} />
           <Legend items={[["Shear force", SHR]]} />
         </Card>
@@ -118,7 +125,7 @@ export default function ContinuousBeamResults() {
             const adj = supports.filter((su) => su.index === i || su.index === i + 1);
             const mh = Math.max(...adj.map((su) => su.m_hogging), 0);
             const vmax = Math.max(...adj.map((su) => su.shear), 0);
-            return [`Span ${s.index}`, `−${mh}`, `+${s.m_sagging}`, vmax];
+            return [`Span ${s.index}`, `−${mh}`, s.m_sagging > 0 ? `+${s.m_sagging}` : "none", vmax];
           })} />
         </Card>
         <Card n="8" title="Required Reinforcement">
@@ -375,6 +382,7 @@ function BMD({ spans, supports }) {
       <line x1={nodes[0]} y1={mid} x2={nodes[nodes.length - 1]} y2={mid} stroke="#94a3b8" strokeWidth="1" />
       {spans.map((s, i) => {
         const xa = nodes[i], xb = nodes[i + 1], xc = (xa + xb) / 2, hh = (s.m_sagging / peak) * amp;
+        if (s.m_sagging <= 0) return <text key={i} x={xc} y={mid + 12} fontSize="7" fill={SAG} textAnchor="middle">no sagging</text>;
         return <g key={i}><path d={`M${xa},${mid} Q${xc},${mid + hh * 2} ${xb},${mid} Z`} fill={SAG} fillOpacity={DIAGRAM.fillOpacity} stroke={SAG} strokeWidth="1.3" /><text x={xc} y={mid + 28} fontSize="8" fill={SAG} textAnchor="middle">+{s.m_sagging}</text></g>;
       })}
       {supports.map((s, i) => {
@@ -453,14 +461,46 @@ function DRow({ label, value, result, ok }) {
   );
 }
 
+// Moments under each load arrangement (EC2 5.1.3); the design values are in bold.
+function ArrangementsCard({ data }) {
+  const { arrangements, spans, supports } = data;
+  const hogAt = supports.filter((s) => s.m_hogging > 0);
+  const same = (a, b) => Math.abs(a - b) < 0.011;
+  const cell = (v, gov, color) => (
+    <span className={gov ? "font-bold" : ""} style={gov ? { color } : undefined}>{v}</span>
+  );
+  return (
+    <section className={`${CARD} lg:col-span-2`}>
+      <header className="border-b border-[#e2e8f0] dark:border-[#334155] px-4 py-2.5">
+        <h3 className="doc-h text-[11px] font-bold uppercase tracking-wide text-[#0A2F44] dark:text-[#66a4c2]">Load Arrangements (EC2 5.1.3)</h3>
+      </header>
+      <div className="p-4">
+        <Tbl
+          head={["Arrangement", ...hogAt.map((s) => `S${s.index + 1} hog`), ...spans.map((s) => `Span ${s.index} sag`)]}
+          rows={arrangements.map((a) => [
+            a.label + (a.ends ? `, ends ${a.ends}` : ""),
+            ...hogAt.map((s) => cell(a.support_hogging[s.index], same(a.support_hogging[s.index], s.m_hogging), HOG)),
+            ...spans.map((s, i) => cell(a.span_peak[i], same(a.span_peak[i], s.m_sagging), SAG)),
+          ])}
+        />
+        <p className={`mt-3 text-[11px] ${SUB}`}>
+          Moments in kNm. Loaded spans carry 1.35 Gk + 1.5 Qk, the others 1.35 Gk. Coloured values govern the design.
+          A negative span value means the span stays in hogging; a negative support value means sagging at the support.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 function FlexuralTab({ data }) {
   const { spans, supports, capacity, forces } = data;
   const rows = [
     ...spans.map((s) => ({ label: `Span ${s.index}`, sd: s.bottom_steel, M: s.m_sagging })),
-    ...supports.filter((sp) => sp.m_hogging > 0).map((sp) => ({ label: sp.label + ` (S${sp.index})`, sd: sp.top_steel, M: sp.m_hogging })),
+    ...supports.filter((sp) => sp.m_hogging > 0).map((sp) => ({ label: sp.label + ` (S${sp.index + 1})`, sd: sp.top_steel, M: sp.m_hogging })),
   ];
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      {data.arrangements?.length > 0 && <ArrangementsCard data={data} />}
       <section className={`${CARD} lg:col-span-2`}>
         <header className="border-b border-[#e2e8f0] dark:border-[#334155] px-4 py-2.5">
           <h3 className="doc-h text-[11px] font-bold uppercase tracking-wide text-[#0A2F44] dark:text-[#66a4c2]">Flexural Design &mdash; Full Derivation (EC2 &sect;6.1)</h3>
@@ -476,7 +516,7 @@ function FlexuralTab({ data }) {
             </thead>
             <tbody>
               {rows.map((r, i) => {
-                const okRow = r.sd.area_provided >= r.sd.area_required;
+                const okRow = r.sd.area_provided >= r.sd.area_required && r.sd.k_ok !== false;
                 return (
                   <tr key={i} className="border-b border-[#f1f5f9] dark:border-[#263244]">
                     <td className={`px-2 py-2 font-medium ${MAIN}`}>{r.label}</td>
@@ -496,7 +536,7 @@ function FlexuralTab({ data }) {
               })}
             </tbody>
           </table>
-          <p className={`mt-3 text-[11px] ${SUB}`}>As,min for this member = {rows[0]?.sd.as_min_mm2} mm&sup2;/m (EC2 &sect;9.2.1.1, same d applies at every span and support).</p>
+          <p className={`mt-3 text-[11px] ${SUB}`}>As,min for this member = {rows[0]?.sd.as_min_mm2} mm&sup2; (EC2 &sect;9.2.1.1, same d applies at every span and support).</p>
           <div className="mt-3 flex items-center justify-between rounded-md bg-[#f8fafc] dark:bg-[#0b0f19] px-3 py-2">
             <span className={`text-xs font-semibold ${SUB}`}>Max M_Ed / M_Rd (utilisation)</span>
             <span className={`text-sm font-bold ${capacity.utilization_bending <= 1 ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>

@@ -34,7 +34,7 @@ export const MODULES = [
     name: "Continuous beam",
     h1: "Eurocode 2 Continuous Beam Design Calculator",
     title: "Continuous Beam Design Calculator (EC2) | Sphere Design Hub",
-    description: "Design a multi-span reinforced concrete beam to Eurocode 2: span and support moments, shear, deflection per span, crack control, drawing and schedule.",
+    description: "Design a multi-span reinforced concrete beam to Eurocode 2 with pattern loading: moments, shear, deflection per span, crack control, drawing and schedule.",
     intro: "The continuous beam calculator designs a reinforced concrete beam over several spans to EN 1992-1-1 (Eurocode 2), with the span and support steel, links, serviceability checks and detailing.",
     inputs: [
       "Number of spans and each span length; end supports simple (pinned) or continuous.",
@@ -43,7 +43,7 @@ export const MODULES = [
       "Support width and the number of identical beams (for the bar schedule).",
     ],
     outputs: [
-      "Moment and shear envelopes, steel at every span and support, links.",
+      "Moment and shear envelopes from pattern loading (EC2 5.1.3), steel at every span and support, links.",
       "Deflection for every span, crack control and cover checks.",
       "Elevation drawing and bar schedule (bottom bars per span, top bars over supports, hangers, links).",
       "Full calculation report with clause references, as a PDF.",

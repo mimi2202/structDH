@@ -8,7 +8,7 @@
 // the message and the Co-designer looks at them (ChatFiles.jsx).
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { FiPlus, FiSend, FiTrash2, FiEdit2, FiPaperclip, FiX, FiExternalLink, FiSave, FiMessageCircle, FiTool, FiAlertTriangle, FiCompass } from 'react-icons/fi'
+import { FiSend, FiPaperclip, FiX, FiExternalLink, FiSave, FiMessageCircle, FiTool, FiAlertTriangle, FiCompass } from 'react-icons/fi'
 import Dropdown from '../../components/Dropdown'
 import { useAuth } from '../../contexts/AuthContext'
 import { coDesignerApi } from '../../services/accountsApi'
@@ -19,12 +19,15 @@ import { Btn, Notice, Modal, TextInput, Empty } from '../org/orgUi'
 import Markdown from './Markdown'
 import CoDesignerBot from '../../components/codesigner/CoDesignerBot'
 import { designKind, designStatus, designRouterState, designContext, EXAMPLES, FILE_ONLY_PROMPT } from './codesigner'
-import { FileButton, FileChips, MessageFiles } from './ChatFiles'
+import { AttachMenu, FileChips, MessageFiles } from './ChatFiles'
+import ConversationTabs from './ConversationTabs'
 import { useChatFiles } from './useChatFiles'
 import { TAKEOVER_PROMPT } from '../../components/codesigner/currentDesign'
 
 // thread and composer share one width: wide enough to use a large screen, never a full-width line
 const WIDE = 'max-w-5xl 2xl:max-w-6xl'
+// dropdowns in the message bar: as tall as the buttons beside them, long names cut short
+const BAR_SELECT = '!h-8 !py-0 !px-2.5 !text-xs [&>span]:truncate'
 const MAX_PROMPT = 10000
 const POLL_MS = 1500
 const POLL_LIMIT_MS = 4 * 60 * 1000
@@ -105,38 +108,8 @@ export default function CoDesignerChat({ activeId, onOpen, compact = false, hand
 
   return (
     <>
-      <div className={compact ? 'flex h-full min-h-0 flex-col' : 'flex h-[calc(100dvh-var(--cd-top,81px))] min-h-[28rem] flex-col xl:grid xl:grid-cols-[16rem_minmax(0,1fr)] 2xl:grid-cols-[18rem_minmax(0,1fr)]'} ref={frame}>
-        {/* conversations: a dropdown in the panel and on small screens, a list beside the thread on large ones */}
-        <div className={`flex items-center gap-2 border-b border-[#e2e8f0] bg-white p-2 dark:border-[#334155] dark:bg-[#1f2937] ${compact ? '' : 'xl:hidden'}`} data-tour="cd-conversations">
-            <div className="min-w-0 flex-1">
-              <Dropdown value={activeId ? String(activeId) : ''} onChange={(v) => open(v ? Number(v) : null)}
-                options={[{ value: '', label: 'New conversation' }, ...(list || []).map((c) => ({ value: String(c.id), label: c.title }))]} />
-            </div>
-            <Btn size="sm" onClick={() => open(null)} title="New conversation" aria-label="New conversation"><FiPlus /></Btn>
-            {activeId && !compact && <Btn size="sm" variant="ghost" title="Rename conversation" aria-label="Rename conversation" onClick={() => setRenaming(list?.find((c) => c.id === activeId) || { id: activeId, title: convo?.title || '' })}><FiEdit2 /></Btn>}
-            {activeId && <Btn size="sm" variant="ghost" title="Delete conversation" aria-label="Delete conversation" onClick={() => setDeleting(list?.find((c) => c.id === activeId) || { id: activeId, title: 'this conversation' })}><FiTrash2 /></Btn>}
-          </div>
-        {!compact && (
-        <aside className="hidden min-h-0 flex-col border-r border-[#e2e8f0] bg-white dark:border-[#334155] dark:bg-[#1f2937] xl:flex" data-tour="cd-conversations">
-          <div className="p-3">
-            <Btn variant="primary" className="w-full" onClick={() => open(null)}><FiPlus /> New conversation</Btn>
-          </div>
-          <p className="px-5 pb-1 pt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#94a3b8]">Conversations</p>
-          <nav aria-label="Conversations" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-            {list === null && <Empty>Loading…</Empty>}
-            {list?.length === 0 && <p className="px-3 py-3 text-xs text-[#94a3b8]">No conversations yet.</p>}
-            {list?.map((c) => (
-              <div key={c.id} className={`group relative flex items-center gap-1 rounded-lg px-3 py-2 text-sm transition ${c.id === activeId ? 'bg-[#f0f7fb] dark:bg-[#132b3a]' : 'hover:bg-[#f1f5f9] dark:hover:bg-[#334155]'}`}>
-                {c.id === activeId && <span className="absolute inset-y-2 left-0 w-0.5 rounded bg-[#0A2F44] dark:bg-[#66a4c2]" />}
-                <button type="button" onClick={() => open(c.id)} aria-current={c.id === activeId ? 'page' : undefined}
-                  className={`min-w-0 flex-1 truncate text-left ${c.id === activeId ? 'font-medium text-[#0F172A] dark:text-white' : 'text-[#475569] dark:text-[#cbd5e1]'}`}>{c.title}</button>
-                <button type="button" aria-label={`Rename ${c.title}`} onClick={() => setRenaming(c)} className="rounded p-1 text-[#94a3b8] opacity-60 hover:text-[#0F172A] group-hover:opacity-100 dark:hover:text-white"><FiEdit2 size={13} /></button>
-                <button type="button" aria-label={`Delete ${c.title}`} onClick={() => setDeleting(c)} className="rounded p-1 text-[#94a3b8] opacity-60 hover:text-red-600 group-hover:opacity-100"><FiTrash2 size={13} /></button>
-              </div>
-            ))}
-          </nav>
-        </aside>
-        )}
+      <div className={compact ? 'flex h-full min-h-0 flex-col' : 'flex h-[calc(100dvh-var(--cd-top,81px))] min-h-[28rem] flex-col'} ref={frame}>
+        <ConversationTabs list={list} activeId={activeId} onOpen={open} onRename={setRenaming} onDelete={setDeleting} />
 
         {/* thread */}
         <section className="cd-thread-bg flex min-h-0 min-w-0 flex-1 flex-col bg-[#f8fafc] dark:bg-[#111827]">
@@ -500,29 +473,27 @@ function Composer({ busy, onSend, usage, compact, handover }) {
             placeholder={mode === 'task' ? 'Describe the element: span, section, loads, grades…' : 'Ask about a clause, a check or a result…'}
             className="block max-h-60 min-h-[3.25rem] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-sm leading-relaxed text-[#0F172A] placeholder:text-[#94a3b8] focus:outline-none dark:text-white"
           />
-          <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5 pt-1">
-            <div role="radiogroup" aria-label="Mode" className="inline-flex rounded-lg bg-[#f1f5f9] p-0.5 dark:bg-[#111827]" data-tour="cd-mode">
+          <div className="flex items-end gap-2 px-2.5 pb-2.5 pt-1">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <AttachMenu onFiles={upload.add} onSavedDesign={() => setPicking(true)} />
+            <div role="radiogroup" aria-label="Mode" className="inline-flex h-8 flex-shrink-0 rounded-lg bg-[#f1f5f9] p-0.5 dark:bg-[#111827]" data-tour="cd-mode">
               {[['question', 'Question', FiMessageCircle], ['task', 'Design task', FiTool]].map(([k, label, icon]) => { const Icon = icon; return (
                 <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${mode === k ? 'bg-[#0A2F44] text-white shadow-sm dark:bg-[#66a4c2] dark:text-[#0b1620]' : 'text-[#64748b] hover:text-[#0F172A] dark:text-[#94a3b8] dark:hover:text-white'}`}>
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition ${mode === k ? 'bg-[#0A2F44] text-white shadow-sm dark:bg-[#66a4c2] dark:text-[#0b1620]' : 'text-[#64748b] hover:text-[#0F172A] dark:text-[#94a3b8] dark:hover:text-white'}`}>
                   <Icon /> {label}
                 </button>
               ) })}
             </div>
             {mode === 'task' && (
               <>
-                <div className="w-44 max-w-full" title="Where the Co-designer works"><Dropdown value={layer} onChange={chooseLayer} options={layerOpts} /></div>
+                <div className="w-36 max-w-full" title="Where the Co-designer works"><Dropdown className={BAR_SELECT} value={layer} onChange={chooseLayer} options={layerOpts} /></div>
                 {layer !== 'user' && targets && itemOpts.length > 0 && (
-                  <div className="w-56 max-w-full"><Dropdown value={needsItem ? '' : target} onChange={setTarget} options={itemOpts} placeholder={LISTS[layer].pick} /></div>
+                  <div className="w-48 max-w-full"><Dropdown className={BAR_SELECT} value={needsItem ? '' : target} onChange={setTarget} options={itemOpts} placeholder={LISTS[layer].pick} /></div>
                 )}
               </>
             )}
-            <FileButton onFiles={upload.add} compact={compact} />
-            <button type="button" onClick={() => setPicking(true)} title="Attach one of your saved designs" aria-label="Attach a design" data-tour="cd-attach"
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[#64748b] transition hover:bg-[#f1f5f9] hover:text-[#0F172A] dark:text-[#94a3b8] dark:hover:bg-[#334155] dark:hover:text-white">
-              <FiPaperclip /> {!compact && 'Saved design'}
-            </button>
-            <div className="ml-auto flex items-center gap-2.5">
+            </div>
+            <div className="flex flex-shrink-0 items-center gap-2.5">
               {usage && <UsageRing usage={usage} />}
               <button type="submit" disabled={!canSend} aria-label="Send" data-tour="cd-send"
                 className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${canSend ? 'bg-[#0A2F44] text-white shadow-md shadow-[#0A2F44]/25 hover:bg-[#082436] dark:bg-[#66a4c2] dark:text-[#0b1620] dark:hover:bg-[#7fb5cf]' : 'cursor-not-allowed bg-[#e2e8f0] text-[#94a3b8] dark:bg-[#334155] dark:text-[#475569]'}`}>

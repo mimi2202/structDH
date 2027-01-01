@@ -37,7 +37,7 @@ const FACTORS = [
 ];
 const PATTERNS = [
   ["Continuous slab", "Loaded spans carry 1.35 Gk + 1.5 Qk, unloaded spans 1.35 Gk (EC2 5.1.3). Moments and shears are enveloped separately."],
-  ["Continuous beam", "No pattern loading: every span carries the full design load. End supports are taken both pinned and fixed and the worse governs."],
+  ["Continuous beam", "Loaded spans carry 1.35 Gk + 1.5 Qk, unloaded spans 1.35 Gk (EC2 5.1.3): all spans, alternate spans and adjacent pairs. Continuous end supports are taken both pinned and fixed; the worst governs."],
   ["One-way / two-way slab", "Single span (one-way) or moment coefficients (two-way); the leading action is chosen or left on Auto."],
 ];
 

@@ -392,7 +392,7 @@ const BeamInput = () => {
           </div>
           <p className={`text-sm ${SUB}`}>
             {continuous
-              ? "Enter span arrangement, section, material properties and loads. Every span carries the full design load (no pattern loading)."
+              ? "Enter span arrangement, section, material properties and loads. Alternate and adjacent spans are loaded in turn (EC2 5.1.3) and the worst case is designed."
               : "Enter beam details, material properties, loads and support conditions."}
           </p>
         </div>
@@ -448,8 +448,8 @@ const BeamInput = () => {
                 <div className="mt-3 flex items-start gap-2 rounded-lg border-l-4 border-[#0A2F44] bg-[#e6f0f5] dark:bg-[#1e3a4a] p-3">
                   <FiInfo className="mt-0.5 flex-shrink-0 text-[#0A2F44] dark:text-[#cce1eb]" />
                   <p className="text-xs text-[#0A2F44] dark:text-[#cce1eb]">
-                    Interior supports are always continuous. The engine applies the standard load patterns
-                    (all spans loaded, alternate spans, and adjacent pairs at each support) and takes the envelope.
+                    Interior supports are always continuous. The engine applies the load arrangements of EC2 5.1.3:
+                    all spans loaded, alternate spans loaded, and each pair of adjacent spans loaded. Every section is designed for the worst.
                   </p>
                 </div>
               </Section>

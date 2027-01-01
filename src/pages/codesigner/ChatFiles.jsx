@@ -3,27 +3,56 @@
 // in the composer, the thumbnails in the thread and the page viewer.
 // Limits match the API's apps/co_designer/attachments.py.
 import React, { useEffect, useRef, useState } from 'react'
-import { FiChevronLeft, FiChevronRight, FiFileText, FiImage, FiLoader, FiX } from 'react-icons/fi'
+import { FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiImage, FiLoader, FiPlus, FiX } from 'react-icons/fi'
 import { coDesignerApi } from '../../services/accountsApi'
 import { Modal } from '../org/orgUi'
-import { FILE_ACCEPT, MAX_FILES, MAX_FILE_MB } from './codesigner'
+import { FILE_ACCEPT, MAX_FILE_MB } from './codesigner'
 
 const pagesText = (f) => f.kind === 'image' ? 'Picture'
   : f.kind === 'docx' ? (f.pages ? `Word, ${f.pages}${f.total_pages > f.pages ? ` of ${f.total_pages}` : ''} picture${f.pages === 1 ? '' : 's'}` : 'Word, text only')
     : f.total_pages > f.pages ? `PDF, first ${f.pages} of ${f.total_pages} pages` : `PDF, ${f.pages} page${f.pages === 1 ? '' : 's'}`
 
-export function FileButton({ onFiles, compact, disabled }) {
+// The "+" at the start of the message bar: a file, or one of the saved designs.
+export function AttachMenu({ onFiles, onSavedDesign }) {
+  const [open, setOpen] = useState(false)
   const input = useRef(null)
+  const root = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!root.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key, true) }
+  }, [open])
+  const choose = (key) => { setOpen(false); if (key === 'file') input.current?.click(); else onSavedDesign() }
+  const items = [
+    { icon: FiImage, label: 'Upload a file', note: `Drawing, photo, PDF or Word, up to ${MAX_FILE_MB} MB`, key: 'file' },
+    { icon: FiFolder, label: 'Saved design', note: 'Continue from one of your designs', key: 'saved' },
+  ]
   return (
-    <>
+    <div ref={root} className="relative flex-shrink-0">
       <input ref={input} type="file" multiple accept={FILE_ACCEPT} className="hidden" aria-label="Choose files" data-codesigner-file
         onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
-      <button type="button" onClick={() => input.current?.click()} disabled={disabled} data-tour="cd-file"
-        title={`Attach a drawing, photo, PDF or Word file (up to ${MAX_FILES} files, ${MAX_FILE_MB} MB each)`} aria-label="Attach a file"
-        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[#64748b] transition hover:bg-[#f1f5f9] hover:text-[#0F172A] disabled:opacity-50 dark:text-[#94a3b8] dark:hover:bg-[#334155] dark:hover:text-white">
-        <FiImage /> {!compact && 'File'}
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Attach" title="Attach a file or a saved design" data-tour="cd-attach"
+        className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${open ? 'border-[#0A2F44] bg-[#f0f7fb] text-[#0A2F44] dark:border-[#66a4c2] dark:bg-[#132b3a] dark:text-[#66a4c2]' : 'border-[#e2e8f0] text-[#64748b] hover:border-[#0A2F44]/40 hover:text-[#0F172A] dark:border-[#334155] dark:text-[#94a3b8] dark:hover:border-[#66a4c2]/40 dark:hover:text-white'}`}>
+        <FiPlus size={16} className={`transition-transform ${open ? 'rotate-45' : ''}`} />
       </button>
-    </>
+      {open && (
+        <div role="menu" className="absolute bottom-full left-0 z-20 mb-2 w-72 rounded-xl border border-[#e2e8f0] bg-white p-1 shadow-xl dark:border-[#334155] dark:bg-[#1f2937]">
+          {items.map((it) => { const Icon = it.icon; return (
+            <button key={it.label} type="button" role="menuitem" onClick={() => choose(it.key)}
+              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-[#f1f5f9] dark:hover:bg-[#334155]">
+              <Icon className="flex-shrink-0 text-[#0A2F44] dark:text-[#66a4c2]" />
+              <span className="min-w-0">
+                <span className="block text-sm text-[#0F172A] dark:text-white">{it.label}</span>
+                <span className="block text-[11px] text-[#64748b] dark:text-[#94a3b8]">{it.note}</span>
+              </span>
+            </button>
+          ) })}
+        </div>
+      )}
+    </div>
   )
 }
 

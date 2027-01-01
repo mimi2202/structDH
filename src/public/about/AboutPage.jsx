@@ -1,7 +1,6 @@
 // About page (public, prerendered at /about). Built from sdh-about-kit: copy
 // from content/about-copy.md, corrected where the product has changed since
-// (no cost/rates, combined footings are two-column, no pattern loading on
-// continuous beams, chat and the desktop agent are not released). Keep every
+// (no cost/rates, combined footings are two-column, chat and the desktop agent are not released). Keep every
 // claim in step with the engines, like src/content/elements.js.
 import BeamFigure from "./BeamFigure";
 import SiteChrome, { SectionHead } from "../SiteChrome";
@@ -30,7 +29,7 @@ const FACTS = [
 ];
 
 const ENGINE = [
-  ["Analysis", "Continuous slabs are solved with a linear elastic stiffness model and a banded symmetric solver, with pattern loading applied automatically. Continuous beams are analysed with pinned or fixed ends. The report sets out the moments and shears at every support and span, so a checker can follow them back."],
+  ["Analysis", "Continuous beams and slabs are solved with a linear elastic stiffness model, with pattern loading applied automatically. Beam ends can be pinned or continuous. The report sets out the moments and shears at every support and span, so a checker can follow them back."],
   ["Columns", "Braced and unbraced members, slenderness and second order effects, biaxial bending, sub-frame moments, and load take-down from tributary areas and floor loads when the axial force is not known in advance."],
   ["Foundations", "Pad footings and two-column combined footings, including pedestals, offset columns, water table effects, bearing pressure and punching shear, with automatic sizing when you want it."],
   ["Serviceability and detailing", "Deflection, crack control on continuous members, cover for exposure, anchorage, reinforcement drawings and bar schedules, and bar sizes and spacings that follow the ones the engineer prefers to use on site."],

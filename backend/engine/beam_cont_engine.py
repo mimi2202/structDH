@@ -12,6 +12,7 @@ def area_bar(dia_mm, number=1):
     return number * math.pi * dia_mm ** 2 / 4
 
 
+K_LIM = 0.167      # singly reinforced limit (K-method, no redistribution); above it compression steel is needed
 DEFAULT_BAR_DIAMETERS = [16, 20, 25, 32]
 BAR_OPTIONS = [(2, 12), (2, 14), (2, 16), (2, 20), (3, 16), (3, 20),
                (4, 16), (4, 20), (5, 20), (4, 25), (5, 25), (6, 25)]
@@ -75,10 +76,15 @@ class ContinuousBeamInput:
     bar_diameters: Optional[List[int]] = None   # user-preferred diameters, main bar first
     effective_depth_override_mm: Optional[float] = None   # if given, used directly for d_mm instead of deriving from cover/link/bar -- makes this a genuine design input, not display-only
     span_loads_override: list = None      # optional: explicit per-span factored UDL (kN/m); bypasses slab-area take-down
+    # Load arrangements (EC2 5.1.3): what an unloaded span still carries,
+    # factored 1.35 Gk (kN/m per span). None = one arrangement only.
+    span_perm_override: list = None
+    # unfactored Gk + psi_2 Qk and Gk per span, for the quasi-permanent moments
+    span_qp_loads: list = None
+    span_gk_loads: list = None
     # Outer supports monolithic ("continuous" on the page): the ends are
-    # analysed fixed as well as pinned and each section takes the worse --
-    # end supports get the fixed-end hogging, spans keep the pinned-end
-    # sagging (full fixity is never relied on to reduce the span steel).
+    # analysed fixed as well as pinned and each section takes the worse
+    # (full fixity is never relied on to reduce any steel).
     fixed_ends: bool = False
 
 
@@ -93,15 +99,19 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
     }
     trib = [a / s for a, s in zip(d.slab_areas_m2, d.spans_m)]
     span_loads = []
+    span_perm = None
     if d.span_loads_override is not None and len(d.span_loads_override) == len(d.spans_m):
         # explicit per-span factored UDLs supplied by the caller (live per-span loads)
         span_loads = [float(w) for w in d.span_loads_override]
+        if d.span_perm_override is not None:
+            span_perm = [float(w) for w in d.span_perm_override]
     else:
         for tw in trib:
             total = (factored["slab_self_weight"] * tw + factored["finishes"] * tw +
                      factored["services"] * tw + factored["partitions"] * tw +
                      factored["imposed"] * tw + d.beam_self_weight_factored + d.wall_load_factored)
             span_loads.append(total)
+        span_perm = [w - factored["imposed"] * tw for w, tw in zip(span_loads, trib)]
 
     # --- section ---
     b_m, h_m = d.bw_mm / 1000, d.h_mm / 1000
@@ -125,10 +135,12 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
     spans = d.spans_m
     n_nodes = len(spans) + 1
 
-    def member_end_moments(fixed: bool):
+    n_sp = len(spans)
+
+    def member_end_moments(loads, fixed: bool):
         K = np.zeros((n_nodes, n_nodes))
         F = np.zeros(n_nodes)
-        for e, (L, w) in enumerate(zip(spans, span_loads)):
+        for e, (L, w) in enumerate(zip(spans, loads)):
             k = (EI / L) * np.array([[4.0, 2.0], [2.0, 4.0]])
             f = np.array([-w * L ** 2 / 12, w * L ** 2 / 12])
             K[e:e + 2, e:e + 2] += k
@@ -140,50 +152,143 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
                 F[i] = 0.0
         theta = np.linalg.solve(K, F)
         out = []
-        for e, (L, w) in enumerate(zip(spans, span_loads)):
+        for e, (L, w) in enumerate(zip(spans, loads)):
             k = (EI / L) * np.array([[4.0, 2.0], [2.0, 4.0]])
             f = np.array([-w * L ** 2 / 12, w * L ** 2 / 12])
             out.append(k @ theta[e:e + 2] - f)
         return out, theta
 
-    end_moments, theta = member_end_moments(False)      # theta: pinned-end rotations (report)
-    cases = [end_moments] + ([member_end_moments(True)[0]] if d.fixed_ends else [])
-    end_moments_fixed = cases[1] if d.fixed_ends else None
+    def solve(label, loads, fixed):
+        """One load arrangement: moments (sagging positive), end reactions of
+        each span and its peak sagging, all from equilibrium."""
+        ends, theta = member_end_moments(loads, fixed)
+        det = []
+        for L, w, mp in zip(spans, loads, ends):
+            # Stiffness-convention member end moments -> bending moment convention
+            # (sagging positive). The two ends carry opposite signs for the same
+            # physical hogging, so they must NOT both be forced negative.
+            M_left, M_right = -float(mp[0]), float(mp[1])
+            # Equilibrium: R_A = wL/2 + (M_B - M_A)/L.  Verify on a propped
+            # cantilever (M_A = -wL^2/8, M_B = 0) -> 5wL/8.
+            R_left = (w * L) / 2 + (M_right - M_left) / L
+            R_right = w * L - R_left
+            x = R_left / w if w else 0.0
+            # no peak inside the span: the larger end moment. Reported as computed,
+            # so a fully hogging span is visible, not clamped to zero.
+            M_max = M_left + R_left * x - (w * x ** 2) / 2 if 0.0 <= x <= L else max(M_left, M_right)
+            det.append({"L": L, "w": w, "M_left": M_left, "M_right": M_right, "R_left": R_left,
+                        "R_right": R_right, "x": min(max(x, 0.0), L), "M_sag": M_max})
+        reactions = [(det[j - 1]["R_right"] if j else 0.0) + (det[j]["R_left"] if j < n_sp else 0.0)
+                     for j in range(n_nodes)]
+        return {"label": label, "fixed": fixed, "loads": loads, "theta": theta, "ends": ends,
+                "spans": det, "reactions": reactions}
 
-    # support hogging = |right end moment| of each span except the last node's
-    # own; with fixed ends, the worse of the two analyses and the outer supports too
-    support_moments = {}
-    if d.fixed_ends:
-        support_moments["S1"] = float(abs(end_moments_fixed[0][0]))
-    for e in range(len(spans) - 1):
-        support_moments[f"S{e + 2}"] = float(max(abs(c[e][1]) for c in cases))
-    if d.fixed_ends:
-        support_moments[f"S{len(spans) + 1}"] = float(abs(end_moments_fixed[-1][1]))
+    # --- load arrangements, EC2 5.1.3(1)P (recommended simplification):
+    # (a) alternate spans loaded, (b) any two adjacent spans loaded, the other
+    # spans carrying the permanent load only; plus all spans loaded. The
+    # permanent load keeps 1.35 on every span (one source, EN 1990 Table A1.2(B)).
+    def arrangements(full, perm):
+        out = [("All spans loaded", [True] * n_sp)]
+        if n_sp > 1:
+            out.append(("Spans " + ", ".join(str(i + 1) for i in range(0, n_sp, 2)) + " loaded (alternate)"
+                        if n_sp > 2 else "Span 1 loaded", [i % 2 == 0 for i in range(n_sp)]))
+            out.append(("Spans " + ", ".join(str(i + 1) for i in range(1, n_sp, 2)) + " loaded (alternate)"
+                        if n_sp > 3 else "Span 2 loaded", [i % 2 == 1 for i in range(n_sp)]))
+            for k in range(n_sp - 1):
+                out.append((f"Spans {k + 1} and {k + 2} loaded (adjacent)", [i in (k, k + 1) for i in range(n_sp)]))
+        seen, res = set(), []
+        for label, on in out:
+            w = [full[i] if on[i] else perm[i] for i in range(n_sp)]
+            key = tuple(round(v, 6) for v in w)
+            if key not in seen:             # no variable load, or two spans: same loads again
+                seen.add(key)
+                res.append((label, on, w))
+        return res
 
-    # span sagging from equilibrium (pinned-end analysis: the larger sagging)
-    span_moments = {}
+    span_perm = span_perm if span_perm is not None else span_loads      # permanent load not given: one arrangement
+    arr = arrangements(span_loads, span_perm)
+    end_cases = [False] + ([True] if d.fixed_ends else [])
+    runs = [solve(label, w, fx) for fx in end_cases for label, _, w in arr]
+    base = runs[0]                                       # all spans loaded, pinned ends
+    end_moments, theta = base["ends"], base["theta"]
+    end_txt = lambda r: (", ends fixed" if r["fixed"] else ", ends pinned") if d.fixed_ends else ""
+
+    def support_hog(r, j):
+        """Hogging at support j (positive), from the span on its left (right at S1)."""
+        return -(r["spans"][j - 1]["M_right"] if j else r["spans"][0]["M_left"])
+
+    def envelope(rs):
+        """{section: (moment, run)} for support hogging and span sagging."""
+        sup, spn = {}, {}
+        for j in range(n_nodes):
+            if j in (0, n_sp) and not d.fixed_ends:
+                continue
+            r = max(rs, key=lambda q: support_hog(q, j))
+            sup[f"S{j + 1}"] = (max(support_hog(r, j), 0.0), r)
+        for e in range(n_sp):
+            r = max(rs, key=lambda q: q["spans"][e]["M_sag"])
+            spn[f"Span {e + 1}"] = (r["spans"][e]["M_sag"], r)
+        return sup, spn
+
+    sup_env, span_env = envelope(runs)
+    support_moments = {k: float(v[0]) for k, v in sup_env.items()}
+    span_moments = {k: float(v[0]) for k, v in span_env.items()}
+    support_governing = {k: v[1]["label"] + end_txt(v[1]) for k, v in sup_env.items()}
+    span_governing = {k: v[1]["label"] + end_txt(v[1]) for k, v in span_env.items()}
+
+    # quasi-permanent moments for crack control: the same arrangements with
+    # Gk + psi_2 Qk on the loaded spans and Gk on the others
+    qp_moments = None
+    if d.span_qp_loads is not None and d.span_gk_loads is not None:
+        qp_runs = [solve(label, w, fx) for fx in end_cases
+                   for label, _, w in arrangements([float(v) for v in d.span_qp_loads], [float(v) for v in d.span_gk_loads])]
+        qs, qm = envelope(qp_runs)
+        qp_moments = {**{k: round(float(v[0]), 3) for k, v in qs.items()},
+                      **{k: round(float(v[0]), 3) for k, v in qm.items()}}
+
+    # the arrangement that governs each span, in full
     span_details = []
-    for e, (L, w, mp) in enumerate(zip(spans, span_loads, end_moments), start=1):
-        # Stiffness-convention member end moments -> bending moment convention
-        # (sagging positive). The two ends carry opposite signs for the same
-        # physical hogging, so they must NOT both be forced negative.
-        M_left = -float(mp[0])
-        M_right = float(mp[1])
-        # Equilibrium: R_A = wL/2 + (M_B - M_A)/L.  Verify on a propped
-        # cantilever (M_A = -wL^2/8, M_B = 0) -> 5wL/8.
-        R_left = (w * L) / 2 + (M_right - M_left) / L
-        R_right = w * L - R_left
-        x = R_left / w if w else 0.0
-        M_max = M_left + R_left * x - (w * x ** 2) / 2
-        # Reported as computed. A genuinely non-positive result means the span
-        # is fully hogging and should be visible, not clamped to zero.
-        span_moments[f"Span {e}"] = float(M_max)
-        span_details.append({"span": e, "L_m": L, "w_kN_m": round(w, 3),
-                             "M_left": round(M_left, 3), "M_right": round(M_right, 3),
-                             "R_left": round(R_left, 3), "R_right": round(R_right, 3),
-                             "x_m": round(x, 3),
-                             "M_sag": round(M_max, 3),
-                             "M_free_span": round(w * L ** 2 / 8, 3)})
+    for e in range(n_sp):
+        r = span_env[f"Span {e + 1}"][1]
+        q = r["spans"][e]
+        span_details.append({"span": e + 1, "L_m": q["L"], "w_kN_m": round(q["w"], 3),
+                             "M_left": round(q["M_left"], 3), "M_right": round(q["M_right"], 3),
+                             "R_left": round(q["R_left"], 3), "R_right": round(q["R_right"], 3),
+                             "x_m": round(q["x"], 3),
+                             "M_sag": round(q["M_sag"], 3),
+                             "M_free_span": round(q["w"] * q["L"] ** 2 / 8, 3),
+                             "arrangement": span_governing[f"Span {e + 1}"]})
+
+    # Hogging that reaches past the top support bars: they stop at 0.30 x the
+    # longer adjacent span (member_detailing.py) and only the hangers go on. M is
+    # taken a_l = z cot(theta)/2 nearer the support (EC2 9.2.1.3(2), cot = 2.5). M(x)
+    # has no minimum inside a span, so the two ends of the stretch are enough.
+    a_l = 0.9 * d_mm / 1000 * 2.5 / 2
+    hog_beyond = {}
+    for e, L in enumerate(spans):
+        xa = 0.0 if (e == 0 and not d.fixed_ends) else 0.30 * max(spans[max(e - 1, 0)], L) - a_l
+        xb = L if (e == n_sp - 1 and not d.fixed_ends) else L - (0.30 * max(spans[min(e + 1, n_sp - 1)], L) - a_l)
+        xa, xb = min(max(xa, 0.0), L), min(max(xb, 0.0), L)
+        if xa > xb:                     # the bars of the two supports meet
+            hog_beyond[f"Span {e + 1}"] = {"M_kNm": 0.0, "arrangement": ""}
+            continue
+        worst = (0.0, "")
+        for r in runs:
+            q = r["spans"][e]
+            for x in (xa, xb):
+                h = -(q["M_left"] + q["R_left"] * x - q["w"] * x ** 2 / 2)
+                if h > worst[0] + 1e-9:
+                    worst = (h, r["label"] + end_txt(r))
+        hog_beyond[f"Span {e + 1}"] = {"M_kNm": round(worst[0], 3), "arrangement": worst[1]}
+
+    reactions = []
+    for j in range(n_nodes):
+        hi = max(runs, key=lambda q: q["reactions"][j])
+        lo = min(runs, key=lambda q: q["reactions"][j])
+        reactions.append({"support": f"S{j + 1}", "all_loaded_kN": round(base["reactions"][j], 3),
+                          "max_kN": round(hi["reactions"][j], 3), "min_kN": round(lo["reactions"][j], 3),
+                          "max_arrangement": hi["label"] + end_txt(hi), "min_arrangement": lo["label"] + end_txt(lo)})
+    sagging_supports = [f"S{j + 1}" for j in range(1, n_sp) if min(support_hog(r, j) for r in runs) < -0.01]
 
     # --- effective flange (per span) ---
     beff = {}
@@ -214,7 +319,8 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         support_design[s] = {"M_kNm": round(M, 3), "K": round(Kf, 5), "z_mm": round(z, 1),
                              "As_req_mm2": round(As_req, 1), "As_design_mm2": round(As_des, 1),
                              "bars": f"{n}Y{dia}", "As_provided_mm2": round(As_prov, 1),
-                             "status": "OK" if As_prov >= As_des else "NOT OK"}
+                             "K_ok": bool(Kf <= K_LIM),
+                             "status": "OK" if (As_prov >= As_des and Kf <= K_LIM) else "NOT OK"}
     span_design = {}
     for sp, M in span_moments.items():
         b_eff = beff[sp]
@@ -246,25 +352,21 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
                            "As_req_mm2": round(As_req, 1), "As_design_mm2": round(As_des, 1),
                            "bars": f"{n}Y{dia}", "As_provided_mm2": round(As_prov, 1),
                            "neutral_axis_in_flange": bool(x_approx <= d.slab_thickness_mm),
-                           "no_sagging": False,
-                           "status": "OK" if bool(As_prov >= As_des) else "NOT OK"}
+                           "no_sagging": False, "K_ok": bool(Kf <= K_LIM),
+                           "status": "OK" if (As_prov >= As_des and Kf <= K_LIM) else "NOT OK"}
 
     # --- shear ---
     shear = {}
     shear_ends = {}
-    for e, (L, w) in enumerate(zip(spans, span_loads), start=1):
-        best = None
-        for c in cases:                 # worse end shear of the pinned / fixed analyses
-            M_left = -float(c[e - 1][0])
-            M_right = float(c[e - 1][1])
-            R_left = (w * L) / 2 + (M_right - M_left) / L
-            R_right = w * L - R_left
-            if best is None or max(abs(R_left), abs(R_right)) > max(abs(best[0]), abs(best[1])):
-                best = (R_left, R_right)
-        R_left, R_right = best
-        shear[f"Span {e}"] = float(round(max(abs(R_left), abs(R_right)), 3))
-        shear_ends[f"Span {e}"] = {"V_left_kN": round(float(R_left), 3),
-                                   "V_right_kN": round(float(R_right), 3)}
+    shear_governing = {}
+    for e in range(n_sp):               # each end enveloped on its own over every arrangement
+        rl = max(runs, key=lambda q: abs(q["spans"][e]["R_left"]))
+        rr = max(runs, key=lambda q: abs(q["spans"][e]["R_right"]))
+        VL, VR = abs(rl["spans"][e]["R_left"]), abs(rr["spans"][e]["R_right"])
+        g_run = rl if VL >= VR else rr
+        shear[f"Span {e + 1}"] = float(round(max(VL, VR), 3))
+        shear_ends[f"Span {e + 1}"] = {"V_left_kN": round(VL, 3), "V_right_kN": round(VR, 3)}
+        shear_governing[f"Span {e + 1}"] = g_run["label"] + end_txt(g_run)
     bw = d.bw_mm
     C_Rdc = 0.18 / d.gamma_c
     k_sh = min(1 + math.sqrt(200 / d_mm), 2.0)
@@ -354,7 +456,6 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
     #   - F2 = 7/l_eff (spans > 7 m carrying brittle partitions) is not
     #     applied: the engine is not told about partitions. Reported as such.
     rho0 = math.sqrt(d.fck) / 1000.0
-    n_sp = len(spans)
     defl_spans = []
     for i, L in enumerate(spans):
         label = f"Span {i + 1}"
@@ -363,7 +464,8 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         As_prov_i = sd.get("As_provided_mm2", As_min)
         end_i = i == 0 or i == n_sp - 1
         K_i = 1.0 if n_sp == 1 else (1.3 if end_i else 1.5)   # EC2 Table 7.4N
-        rho_i = As_req_i / (d.bw_mm * d_mm) if d_mm else 0.0
+        # a fully hogging span needs no bottom steel: 1 mm2 keeps Eq. 7.16a finite (40K cap governs)
+        rho_i = max(As_req_i, 1.0) / (d.bw_mm * d_mm)
         if rho_i and rho_i <= rho0:
             eq_i = K_i * (11 + 1.5 * math.sqrt(d.fck) * (rho0 / rho_i) + 3.2 * math.sqrt(d.fck) * max((rho0 / rho_i) - 1, 0.0) ** 1.5)
         else:
@@ -432,7 +534,7 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
 
     load_rows = [R2("Per-span factored UDL", "self-weight + finishes + services + partitions + imposed (or override)", "see below")]
     for i, (L, w) in enumerate(zip(spans, span_loads), start=1):
-        load_rows.append(R2(f"Span {i} (L={L:.2f}m)", f"tributary width {trib[i-1]:.3f} m" if d.span_loads_override is None else "supplied directly by caller", f"w = {w:.3f} kN/m"))
+        load_rows.append(R2(f"Span {i} (L={L:.2f}m)", f"tributary width {trib[i-1]:.3f} m" if d.span_loads_override is None else "supplied directly by caller", f"w = {w:.3f} kN/m" + (f" ; 1.35 Gk only: {span_perm[i-1]:.3f}" if len(arr) > 1 else "")))
     report.append({"section": "3. Loads", "rows": load_rows})
 
     fem_rows = [
@@ -441,8 +543,21 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         R2("Solve", "theta = K^-1 F (joint rotations)", f"{n_nodes} nodes"),
     ]
     for i, t in enumerate(theta):
-        fem_rows.append(R2(f"theta node {i}", "nodal rotation", f"{t:+.6e} rad"))
+        fem_rows.append(R2(f"theta node {i}", "nodal rotation, all spans loaded, pinned ends", f"{t:+.6e} rad"))
     report.append({"section": "4. FEM Analysis", "rows": fem_rows})
+
+    arr_rows = [R2("EC2 Cl.5.1.3(1)P", "loaded spans carry 1.35 Gk + 1.5 Qk, the others 1.35 Gk only: all spans loaded, alternate "
+                                       "spans loaded, and each pair of adjacent spans loaded. Every section is designed for the worst.",
+                   f"{len(arr)} arrangement(s)")]
+    for r in runs:
+        hogs = ", ".join(f"S{j + 1} {support_hog(r, j):.1f}" for j in range(n_nodes) if d.fixed_ends or 0 < j < n_sp)
+        arr_rows.append(R2(r["label"] + end_txt(r), f"support hogging (kNm): {hogs or 'none'}",
+                           "span peaks (kNm): " + ", ".join(f"{q['M_sag']:.1f}" for q in r["spans"])))
+    for x in reactions:
+        arr_rows.append(R2(f"Reaction {x['support']}", f"all spans loaded {x['all_loaded_kN']:.2f} kN ; largest: {x['max_arrangement']} ; "
+                                                       f"smallest: {x['min_arrangement']}",
+                           f"max {x['max_kN']:.2f}, min {x['min_kN']:.2f} kN"))
+    report.append({"section": "4b. Load Arrangements (EC2 Cl.5.1.3)", "rows": arr_rows})
 
     mom_rows = [
         R2("Sign convention", "member end moments converted to bending-moment convention: "
@@ -451,6 +566,7 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
                           "M_sag = M_A + R_A x - w x^2/2", "per span"),
     ]
     for det in span_details:
+        mom_rows.append(R2(f"Span {det['span']} -- governing arrangement", det["arrangement"], f"w = {det['w_kN_m']:.2f} kN/m"))
         mom_rows.append(R2(f"Span {det['span']} -- ends",
                            f"M_A = {det['M_left']:.2f}, M_B = {det['M_right']:.2f} kNm",
                            f"R_A = {det['R_left']:.2f} kN"))
@@ -458,8 +574,15 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
                            f"free moment wL^2/8 = {det['M_free_span']:.2f} kNm, "
                            f"peak at x = {det['x_m']:.3f} m",
                            f"M_sag = {det['M_sag']:.2f} kNm"))
+    for k, M in support_moments.items():
+        mom_rows.append(R2(f"{k} -- hogging", support_governing[k], f"M_hog = {M:.2f} kNm"))
+    for k, v in hog_beyond.items():
+        mom_rows.append(R2(f"{k} -- hogging past the support bars",
+                           "bars stop at 0.30 x the longer adjacent span from the support; moment taken a_l = 1.125 d nearer the "
+                           f"support (Cl.9.2.1.3(2)){' ; ' + v['arrangement'] if v['arrangement'] else ''}",
+                           f"{v['M_kNm']:.2f} kNm" if v["M_kNm"] > 0 else "none"))
     mom_rows += [
-        R2("Support hogging", "|interior end moments| -- see Section 7 for per-support values", f"max {max_hog:.2f} kNm"),
+        R2("Support hogging", "worst arrangement at each support -- see Section 7 for per-support values", f"max {max_hog:.2f} kNm"),
         R2("Span sagging", "see Section 6 for the reinforcement design", f"max {max_sag:.2f} kNm"),
     ]
     report.append({"section": "5. Moments", "rows": mom_rows})
@@ -481,6 +604,7 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         root = max(0.25 - sd["K"] / 1.134, 0.0)
         span_rows.append(R2(f"{sp} -- beff", f"bw + beff1 + beff2", f"{b_eff:.1f} mm"))
         span_rows.append(R2(f"{sp} -- K", f"K = M/(beff d^2 fck) = ({sd['M_kNm']:.2f} x 10^6)/({b_eff:.1f} x {d_mm:.1f}^2 x {d.fck:.0f})", f"K = {sd['K']:.5f}"))
+        span_rows.append(R2(f"{sp} -- K limit", f"K = {sd['K']:.5f} vs K' = {K_LIM}" + ("" if sd["K_ok"] else ": the concrete is overstressed in bending; compression steel is needed and is not designed here -- increase the section or the concrete grade"), "OK" if sd["K_ok"] else "NOT OK"))
         span_rows.append(R2(f"{sp} -- Z", f"Z = d(0.5+sqrt(0.25-K/1.134)) = {d_mm:.1f}(0.5+sqrt({root:.4f}))", f"Z = {sd['z_mm']:.1f} mm"))
         span_rows.append(R2(f"{sp} -- As,req", f"As = M x 10^6/(0.87 fyk Z)", f"As,req = {sd['As_req_mm2']:.0f} mm2"))
         span_rows.append(R2(f"{sp} -- provide", f"As,design = max(As,req, As,min) = max({sd['As_req_mm2']:.0f}, {As_min:.0f})", f"{sd['bars']} ({sd['status']})"))
@@ -491,6 +615,7 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         sd = support_design[s]
         root = max(0.25 - sd["K"] / 1.134, 0.0)
         sup_rows.append(R2(f"{s} -- K", f"K = M/(bw d^2 fck) = ({sd['M_kNm']:.2f} x 10^6)/({d.bw_mm:.0f} x {d_mm:.1f}^2 x {d.fck:.0f})", f"K = {sd['K']:.5f}"))
+        sup_rows.append(R2(f"{s} -- K limit", f"K = {sd['K']:.5f} vs K' = {K_LIM}" + ("" if sd["K_ok"] else ": the concrete is overstressed in bending; compression steel is needed and is not designed here -- increase the section or the concrete grade"), "OK" if sd["K_ok"] else "NOT OK"))
         sup_rows.append(R2(f"{s} -- Z", f"Z = d(0.5+sqrt(0.25-K/1.134)) = {d_mm:.1f}(0.5+sqrt({root:.4f}))", f"Z = {sd['z_mm']:.1f} mm"))
         sup_rows.append(R2(f"{s} -- As,req", "As = M x 10^6/(0.87 fyk Z)", f"As,req = {sd['As_req_mm2']:.0f} mm2"))
         sup_rows.append(R2(f"{s} -- provide", f"As,design = max(As,req, As,min) = max({sd['As_req_mm2']:.0f}, {As_min:.0f})", f"{sd['bars']} ({sd['status']})"))
@@ -507,10 +632,10 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         R2("Governing", f"As,min = max({t1:.0f}, {t2:.0f}) -- {gov} governs", f"As,min = {As_min:.0f} mm2"),
     ]})
 
-    shear_rows = [R2("Per-span design shear", "end reactions from span equilibrium", "see below")]
+    shear_rows = [R2("Per-span design shear", "end reactions from span equilibrium, each end for its worst load arrangement", "see below")]
     for sp, V in shear.items():
         ends = shear_ends[sp]
-        shear_rows.append(R2(sp, f"V_left = {ends['V_left_kN']:.2f}, V_right = {ends['V_right_kN']:.2f}",
+        shear_rows.append(R2(sp, f"V_left = {ends['V_left_kN']:.2f}, V_right = {ends['V_right_kN']:.2f} ; {shear_governing[sp]}",
                              f"VEd = {V:.2f} kN"))
     shear_rows += [
         R2("Steel ratio", "rho_l = As,prov(max)/(bw d)  (<=0.02)", f"rho_l = {rho_l:.5f}"),
@@ -613,10 +738,19 @@ def design_continuous_beam(d: ContinuousBeamInput) -> dict:
         "moments": {"support_hogging": {k: round(v, 3) for k, v in support_moments.items()},
                     "span_sagging": {k: round(v, 3) for k, v in span_moments.items()},
                     "max_hogging_kNm": round(max_hog, 3), "max_sagging_kNm": round(max_sag, 3),
-                    "span_details": span_details},
+                    "span_details": span_details,
+                    "span_governing": span_governing, "support_governing": support_governing,
+                    "quasi_permanent": qp_moments, "hog_beyond_bars": hog_beyond,
+                    "sagging_supports": sagging_supports},
+        "arrangements": [{"label": label, "loaded": on,
+                          "ends": ("fixed" if fx else "pinned") if d.fixed_ends else None,
+                          "support_hogging": [round(support_hog(r, j), 2) + 0.0 for j in range(n_nodes)],
+                          "span_peak": [round(q["M_sag"], 2) for q in r["spans"]]}
+                         for r, (fx, label, on) in zip(runs, [(fx, l, on) for fx in end_cases for l, on, _ in arr])],
+        "reactions": reactions,
         "beff_mm": {k: round(v, 1) for k, v in beff.items()},
         "flexure": {"supports": support_design, "spans": span_design, "As_min_mm2": round(As_min, 1)},
-        "shear": {"per_span_VEd_kN": shear, "per_span_ends": shear_ends,
+        "shear": {"per_span_VEd_kN": shear, "per_span_ends": shear_ends, "governing": shear_governing,
                   "max_VEd_kN": round(max_VEd, 3),
                   "VRdc_kN": round(VRdc, 3), "VRd_max_kN": round(VRd_max, 3),
                   "status": "OK" if shear_ok else "Links required",

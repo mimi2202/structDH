@@ -53,28 +53,25 @@ def _crack_check(request, r, fl, span_gk, span_qk, link):
     w_lim = W_MAX_7_1N.get(exp, 0.3)
     col = 1 if w_lim >= 0.4 else 2 if w_lim >= 0.3 else 3
     g = request.geometry
-    qp = [(gk + PSI2_ASSUMED * qk) / (1.35 * gk + 1.5 * qk) if (gk + qk) else 0.0
-          for gk, qk in zip(span_gk, span_qk)]
-    n = len(qp)
-    secs = [(f"Span {i + 1}", fl["spans"].get(f"Span {i + 1}", {}), qp[i]) for i in range(n)]
-    secs += [(f"S{j + 1}", fl["supports"][f"S{j + 1}"],
-              max(qp[k] for k in (j - 1, j) if 0 <= k < n)) for j in range(n + 1) if f"S{j + 1}" in fl["supports"]]
+    m_qp = r["moments"]["quasi_permanent"]        # Gk + psi_2 Qk, same load arrangements
+    secs = [(k, sd, m_qp.get(k, 0.0)) for k, sd in [*fl["spans"].items(), *fl["supports"].items()]]
     rows = [{"ref": "EC2 Table 7.1N", "calc": f"exposure {exp}: w_max = {w_lim} mm; quasi-permanent psi_2 = {PSI2_ASSUMED} "
-                                              "assumed (no occupancy given; EN 1990 Table A1.1)", "out": f"w_max = {w_lim} mm"}]
+                                              "assumed (no occupancy given; EN 1990 Table A1.1); M_qp from the same load arrangements with "
+                                              "Gk + psi_2 Qk on loaded spans and Gk on the others", "out": f"w_max = {w_lim} mm"}]
     ok_all, worst = True, 0.0
-    for label, sd, q in secs:
-        M, As, z, bars = sd.get("M_kNm", 0) or 0, sd.get("As_provided_mm2", 0), sd.get("z_mm") or 0, sd.get("bars", "")
+    for label, sd, M in secs:
+        As, z, bars = sd.get("As_provided_mm2", 0), sd.get("z_mm") or 0, sd.get("bars", "")
         if M <= 0 or not As or not z or "Y" not in bars:
             continue
         nb, phi = int(bars.split("Y")[0]), float(bars.split("Y")[1])
-        sigma = M * q * 1e6 / (z * As)
+        sigma = M * 1e6 / (z * As)
         s = (g.width - 2 * (g.cover + link) - phi) / (nb - 1) if nb > 1 else g.width
         phi_max, s_max = _phi_max_7_2N(sigma, col), _s_max_7_3N(sigma, col)
         ratio = min(phi / phi_max if phi_max else 9.99, s / s_max if s_max else 9.99)
         ok = ratio <= 1.0 + 1e-6
         ok_all, worst = ok_all and ok, max(worst, ratio)
         rows.append({"ref": f"EC2 7.3.3 -- {label}",
-                     "calc": f"sigma_s = M qp/(z As) = {M:.1f} x {q:.3f} x 10^6/({z:.0f} x {As:.0f}) = {sigma:.0f} MPa; "
+                     "calc": f"sigma_s = M_qp/(z As) = {M:.1f} x 10^6/({z:.0f} x {As:.0f}) = {sigma:.0f} MPa; "
                              f"{bars}: phi {phi:.0f} vs phi_max {phi_max:.1f} (Table 7.2N); s = {s:.0f} vs s_max {s_max:.0f} mm (Table 7.3N)",
                      "out": f"{'OK' if ok else 'NOT OK'} ({ratio:.2f})"})
     return rows, "PASS" if ok_all else "FAIL", worst, w_lim
@@ -147,18 +144,20 @@ def _front_matter(request, n, lengths, b, h, checks):
                          "by the K-method on b_eff, support flexure on the web (Cl. 5.3.2.1, 6.1), "
                          "minimum steel by Cl. 9.2.1.1, shear by Cl. 6.2.2 and links by Cl. 6.2.3 "
                          "with cot theta = 2.5 and V_Rd,max, deflection by span/effective depth on "
-                         "the longest span (Cl. 7.4.2)."),
+                         "every span (Cl. 7.4.2)."),
         load_path=("Load from the slab and walls is entered as a uniform line load on each span. "
                    "The supports are taken as rigid and do not settle. The supporting columns or "
                    "walls are not designed here. Lateral stability is not assessed."),
-        loading=("One load case: 1.35 Gk + 1.5 Qk on every span at once (Eq. 6.10). Pattern "
-                 "loading (Cl. 5.1.3) is not applied, so sagging in a span next to a lightly loaded "
-                 "one, and some support moments, can be underestimated. Uniform loads only."),
-        not_assessed=("pattern loading; direct crack-width calculation (EC2 7.3.4) -- crack control "
-                      "is by Tables 7.2N / 7.3N, section 10c; " + BEAM_COMMON_OUT + "."),
+        loading=("Load arrangements of Cl. 5.1.3 (section 4b): all spans loaded, alternate spans loaded, "
+                 "and each pair of adjacent spans loaded. Loaded spans carry 1.35 Gk + 1.5 Qk "
+                 "(Eq. 6.10), the others 1.35 Gk. Each section is designed for the worst. "
+                 "Uniform loads only."),
+        not_assessed=("uplift with favourable permanent load (EQU); direct crack-width calculation (EC2 7.3.4) -- crack control "
+                      "is by Tables 7.2N / 7.3N, section 10c; "
+                      + BEAM_COMMON_OUT.replace("cover for durability against an exposure class; ", "") + "."),
         verification=[("Verification",
                        "No comparison with a published worked example is recorded for this module. "
-                       "Hand-check the moments, which come without pattern loading, before use.",
+                       "Hand-check the moments before use.",
                        "not recorded")],
         ndp_rows=ndp_partial_factors()
                  + [ndp_alpha_cc_k_method(" The f_cd = f_ck/1.5 printed in section 2 (alpha_cc = 1.0) "
@@ -175,8 +174,10 @@ def _front_matter(request, n, lengths, b, h, checks):
                             "EN text"),
                     ndp_deflection(),
                     _fm_row("EN 1992-1-1 Cl. 5.1.3(1)P",
-                            "Load arrangements are not applied: one arrangement, all spans loaded.",
-                            "not applied")],
+                            "Recommended simplified arrangements: (a) alternate spans, (b) two adjacent "
+                            "spans with the variable load, permanent load on all; all spans loaded is "
+                            "checked as well.",
+                            "EN text")],
     )
 
 
@@ -253,6 +254,9 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
         bar_diameters=bar_diameters,
         effective_depth_override_mm=g.effective_depth,
         span_loads_override=span_udls,
+        span_perm_override=[gamma_g * gk for gk in span_gk],
+        span_qp_loads=[gk + PSI2_ASSUMED * qk for gk, qk in zip(span_gk, span_qk)],
+        span_gk_loads=span_gk,
         fixed_ends=_enum(request.end_support) == "continuous",
     )
     r = design_continuous_beam(eng_in)
@@ -279,8 +283,10 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
                     "area_required": 0, "area_provided": round(2 * PI / 4 * 16 ** 2, 0),
                     "m_resistance": 0}
         As = sd.get("As_provided_mm2", 0)
-        z = sd.get("z_mm", 0.9 * d_eff)
+        z = sd.get("z_mm") or 0.9 * d_eff
         m_rd = 0.87 * fy * As * z / 1e6
+        if sd.get("K_ok") is False:             # concrete governs: M_lim = 0.167 b d^2 fck
+            m_rd = sd["M_kNm"] * 0.167 / sd["K"]
         bars = sd.get("bars", fallback_label)
         cnt = int(bars.split("Y")[0]) if "Y" in bars else 0
         dia = int(bars.split("Y")[1]) if "Y" in bars else 0
@@ -289,7 +295,8 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
                 "m_resistance": round(m_rd, 2),
                 "M_kNm": sd.get("M_kNm", 0), "K": sd.get("K", 0), "z_mm": z,
                 "beff_mm": sd.get("beff_mm"), "as_min_mm2": fl.get("As_min_mm2", 0),
-                "neutral_axis_in_flange": sd.get("neutral_axis_in_flange")}
+                "neutral_axis_in_flange": sd.get("neutral_axis_in_flange"),
+                "k_ok": sd.get("K_ok", True)}
 
     spans_out = []
     for i in range(n):
@@ -297,13 +304,14 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
         spans_out.append(CBSpanResult(
             index=i + 1, length=lengths[i], w_ultimate=round(span_udls[i], 2),
             w_service=round(span_service[i], 2), m_sagging=round(span_sag.get(f"Span {i + 1}", 0), 2),
-            bottom_steel=steel_dict(sd)))
+            bottom_steel=steel_dict(sd), governing=r["moments"]["span_governing"].get(f"Span {i + 1}", "")))
 
-    per_span_V = r["shear"]["per_span_VEd_kN"]
+    span_ends = r["shear"]["per_span_ends"]
 
     def support_shear(j):
-        left = per_span_V.get(f"Span {j}", 0) if j >= 1 else 0
-        right = per_span_V.get(f"Span {j + 1}", 0) if j < n else 0
+        """Larger shear on the two sides of the support (each span's own end there)."""
+        left = span_ends[f"Span {j}"]["V_right_kN"] if j >= 1 else 0
+        right = span_ends[f"Span {j + 1}"]["V_left_kN"] if j < n else 0
         return max(left, right)
 
     max_shear = 0.0
@@ -347,21 +355,21 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
                                   "status": link_status,
                                   "asw_s_required": round(asw_s_req, 4),
                                   "asw_s_provided": round(asw_s_prov, 4),
-                                  "governed_by": governed_by}))
+                                  "governed_by": governed_by},
+            governing=r["moments"]["support_governing"].get(key, "")))
 
     total_load = sum(span_udls[i] * (lengths[i] / 1000.0) for i in range(n))
     reactions = []
-    for j in range(n + 1):
-        left = per_span_V.get(f"Span {j}", 0) if j >= 1 else 0
-        right = per_span_V.get(f"Span {j + 1}", 0) if j < n else 0
-        R = left + right
+    for j, rx in enumerate(r["reactions"]):
+        R = rx["all_loaded_kN"]
         reactions.append(CBReaction(
             index=j + 1, label=("End" if (j == 0 or j == n) else "Internal"),
-            reaction=round(R, 2), percent=round(R / total_load * 100, 2) if total_load else 0))
+            reaction=round(R, 2), percent=round(R / total_load * 100, 2) if total_load else 0,
+            reaction_max=round(rx["max_kN"], 2), reaction_min=round(rx["min_kN"], 2)))
 
     util_bend = 0.0
     for sd in list(fl["spans"].values()) + list(fl["supports"].values()):
-        As = sd.get("As_provided_mm2", 0); z = sd.get("z_mm", 0.9 * d_eff)
+        As = sd.get("As_provided_mm2", 0); z = sd.get("z_mm") or 0.9 * d_eff
         m_rd = 0.87 * fy * As * z / 1e6
         m = sd.get("M_kNm", 0)
         if m_rd:
@@ -392,7 +400,13 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
     defl_status = "PASS" if defl["status"] == "OK" else "FAIL"
     
     # Overall status must be consistent with the engine
-    bend_ok = util_bend <= 1.0
+    # K > 0.167: the concrete governs and the steel moment of resistance above
+    # means nothing, so the utilisation is at least K / 0.167 = M / M_lim
+    sections = {**fl["spans"], **fl["supports"]}
+    over_k = {k: sd["K"] for k, sd in sections.items() if sd.get("K_ok") is False}
+    if over_k:
+        util_bend = max(util_bend, max(over_k.values()) / 0.167)
+    bend_ok = util_bend <= 1.0 and not over_k
     all_bars = [sd.get("bars", "") for sd in list(fl["spans"].values()) + list(fl["supports"].values())]
     cover_rows, cover_status, cover_ratio = _cover_check(request, link, all_bars)
     crack_rows, crack_status, crack_ratio, crack_lim = _crack_check(request, r, fl, span_gk, span_qk, link)
@@ -455,8 +469,7 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
     report = [ReportSection(title=sec["title"], rows=[ReportRow(**x) for x in sec["rows"]])
               for sec in _front_matter(request, n, lengths, b, h, checks)]
     ends = ("Continuous (monolithic) end supports: the outer supports are analysed fixed as well as "
-            "pinned; end supports take the fixed-end hogging, spans the pinned-end sagging, "
-            "interior supports and shear the worse of the two."
+            "pinned, under every load arrangement; each section takes the worst."
             if _enum(request.end_support) == "continuous" else
             "Simple (pinned) end supports: no hogging at the outer supports.")
     report.append(ReportSection(title="1a. End Supports", rows=[ReportRow(reference="Analysis", calculation=ends, output="adopted")]))
@@ -476,6 +489,25 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
     if Lmax and (Lmax - Lmin) / Lmax > 0.15:
         warnings.append(f"Spans vary by {round((Lmax - Lmin) / Lmax * 100)}% (longest {Lmax:.0f} mm, shortest {Lmin:.0f} mm). Analysed by direct stiffness (FEM), which is exact for unequal spans.")
     
+    if over_k:
+        warnings.append(
+            "SECTION TOO SMALL IN BENDING: " + ", ".join(f"{k} (K = {v:.3f})" for k, v in over_k.items())
+            + " above K' = 0.167. The concrete is overstressed; compression steel is needed and is not designed here "
+              "\u2014 increase the section or the concrete grade.")
+    # hogging past the top support bars: only the 2Y12 hangers are there
+    m_hang = 0.87 * fy * 2 * PI / 4 * 12 ** 2 * 0.95 * d_eff / 1e6
+    for k, v in r["moments"]["hog_beyond_bars"].items():
+        if v["M_kNm"] > m_hang:
+            warnings.append(
+                f"{k}: hogging of {v['M_kNm']:.1f} kNm reaches past the top support bars ({v['arrangement']}). "
+                f"The 2Y12 hangers there resist {m_hang:.1f} kNm: carry the top support bars through this span.")
+    for k in r["moments"]["sagging_supports"]:
+        warnings.append(f"{k}: one load arrangement gives sagging at this support. Lap the bottom bars through it.")
+    for rx in r["reactions"]:
+        if rx["min_kN"] < 0:
+            warnings.append(f"{rx['support']}: uplift of {-rx['min_kN']:.1f} kN ({rx['min_arrangement']}). "
+                            "The support must hold the beam down.")
+
     if not no_links_needed:
         spacings = sorted({s.links["spacing"] for s in support_results})
         sp_txt = f"{spacings[0]} mm c/c" if len(spacings) == 1 else \
@@ -494,6 +526,7 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
     notes = [
         f"Design in accordance with {code_label}.",
         "Analysis by direct stiffness (FEM): element k = (EI/L)[[4,2],[2,4]], solved for joint rotations.",
+        "Load arrangements to EC2 5.1.3: all spans, alternate spans and adjacent pairs loaded; each section is designed for the worst.",
         "Support hogging from member end moments; span sagging from equilibrium.",
         "Hogging designed as rectangular; sagging as T-beam (per-span effective flange).",
         "EC2 lever arm z = d[0.5 + sqrt(0.25 - K/1.134)], matching the slab engines.",
@@ -527,4 +560,4 @@ def _calculate_continuous_beam(request: ContinuousBeamRequest) -> ContinuousBeam
                   deflection_status=defl_status, crack_width=None, crack_limit=crack_lim,
                   crack_status=crack_status, crack_ratio=round(crack_ratio, 2)),
         shear_detail=shear_detail, deflection_detail=deflection_detail,
-        report=report, warnings=warnings, notes=notes, detailing=det)
+        report=report, warnings=warnings, notes=notes, detailing=det, arrangements=r["arrangements"])

@@ -56,7 +56,8 @@ export const ELEMENTS = [
   {
     key: "cbeam", name: "Beam: continuous", to: "/continuous-beam",
     checks: [
-      "Analysis of the spans with the end supports taken both pinned and fixed; the worse of the two governs each section.",
+      "Load arrangements of EC2 5.1.3: all spans, alternate spans and each pair of adjacent spans loaded, with the other spans carrying permanent load only.",
+      "Analysis of the spans with the end supports pinned or, when they are continuous, both pinned and fixed; the worse of the two governs each section.",
       "Bending at spans and supports, shear and links.",
       "Deflection of every span with its own factor (single, end or interior span).",
       "Crack control by bar size or spacing (EC2 7.3.3) and cover for the exposure class and working life (EC2 4.4.1).",
@@ -64,7 +65,8 @@ export const ELEMENTS = [
       "Detailing section: drawing, bend, hook, lap, spacing and cover checks (EC2 8 and 9), typical details, spacers and tying, and the bar schedule (also as CSV).",
     ],
     limits: [
-      "No pattern loading: every span carries the full design load at once. Check alternate-span loading by hand where live load is large compared with dead load.",
+      "Compression steel is not designed: a section with K above 0.167 fails and needs a larger section or stronger concrete.",
+      "Permanent load is taken as 1.35 Gk in every arrangement; uplift with reduced (favourable) permanent load is not checked.",
       "The quasi-permanent factor for cracking is taken as 0.6.",
       "The detailing checks are information: a check marked NOT OK or REVIEW does not change the PASS / FAIL of the design.",
     ],
