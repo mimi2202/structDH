@@ -144,7 +144,7 @@ function Section({ det }) {
         const xc = X(col.x_mm), w = stubW(col) * s, colTop = top - proj * s;
         const xl = xc - (col.cx_mm / 2 - cc) * s, xr = xc + (col.cx_mm / 2 - cc) * s;   // starter bars, inside the column
         const lxl = xc - w / 2 + cc * s, lxr = xc + w / 2 - cc * s;                       // links, inside the stub / pedestal
-        const foot = 300 * s, footY = matY - (bL.phi_mm + (bB ? bB.phi_mm : 0)) * s - 1;
+        const foot = (st?.foot_mm ?? 300) * s, footY = matY - (bL.phi_mm + (bB ? bB.phi_mm : 0)) * s - 1;
         return (
           <g key={i}>
             {ped
@@ -160,6 +160,10 @@ function Section({ det }) {
             {lk && Array.from({ length: lk.per_column }, (_, k) => {
               const y = top - (k * lk.spacing_mm + 50) * s;
               return y > colTop ? <line key={k} x1={lxl - 2} y1={y} x2={lxr + 2} y2={y} stroke={RED} strokeWidth="1.3" /> : null;
+            })}
+            {lk && Array.from({ length: lk.in_footing || 0 }, (_, k) => {
+              const y = top + (yb - top) * (0.25 + k * 0.35);
+              return <line key={`in${k}`} x1={xl - 2} y1={y} x2={xr + 2} y2={y} stroke={RED} strokeWidth="1.3" />;
             })}
             {i === 0 && st && <VDim x={xc - w / 2 - 16} y1={colTop} y2={top} label={`${st.projection_mm}`} />}
           </g>

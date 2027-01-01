@@ -16,7 +16,7 @@ import { getStatus, setStatus, STATUS } from '../../utils/reportStatus'
 import { reportOf, packageOrder, packageCoverHtml } from '../../utils/calcPackage'
 import { exportElementToPdf } from '../../utils/exportPdf'
 import { ALL_WS } from '../../utils/projects'
-import { can } from '../../utils/orgRbac'
+import { projectEditable } from '../../utils/orgRbac'
 import { Panel, Btn, Field, TextInput, Notice, Modal, Th, Empty } from '../org/orgUi'
 import { fmtTs } from '../org/orgFormat'
 import CalcPackage from './CalcPackage'
@@ -83,7 +83,7 @@ export default function ReportsPage() {
     if (d.server_id) return !!d.can_review   // the server's answer for its designs
     if (!d.project_id) return !d.owner_id || d.owner_id === user?.id
     const p = projectById[d.project_id]
-    return p.workspace_id ? can(roleIn[p.workspace_id], 'project.edit') : (!p.owner_id || p.owner_id === user?.id)
+    return projectEditable(p, roleIn[p.workspace_id], user?.id)
   }
 
   // designs kept on the server: fetch their reports (calc IDs, designer, the

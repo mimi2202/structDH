@@ -13,7 +13,7 @@ import { useWorkspace } from '../../contexts/WorkspaceContext'
 import { PERSONAL_WS, ALL_WS, projectWsId } from '../../utils/projects'
 import { listForProject, assignToProject } from '../../utils/savedDesigns'
 import useStoreRefresh from '../../utils/useStoreRefresh'
-import { can } from '../../utils/orgRbac'
+import { can, projectEditable } from '../../utils/orgRbac'
 import { Panel, Btn, Field, TextInput, Notice, Modal, Th, Empty, ConfirmLabel } from '../org/orgUi'
 import { fmtDate } from '../org/orgFormat'
 
@@ -70,7 +70,7 @@ export default function ProjectsPage() {
   const ownsP = (p) => !p.owner_id || p.owner_id === user?.id
   // server projects carry the API's answer; browser-only ones: its owner, or the organisation's Owner
   const mayDelete = (p) => (p.server_id ? !!p.can_delete : (ownsP(p) || (!!p.workspace_id && can(roleIn[p.workspace_id], 'project.delete'))))
-  const mayEdit = (p) => (p.external ? !!p.can_edit : p.workspace_id ? can(roleIn[p.workspace_id], 'project.edit') : (!p.owner_id || p.owner_id === user?.id))
+  const mayEdit = (p) => projectEditable(p, roleIn[p.workspace_id], user?.id)
 
   const scopeOptions = [
     { value: ALL_WS, label: 'All projects' },

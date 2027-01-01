@@ -115,7 +115,7 @@ export const SESSION_EXPIRED = 'auth-session-expired';
  * request('/api/community/posts/', { method, body, auth = true, query })
  * Resolves to parsed JSON (null for 204); throws ApiError.
  */
-export async function request(path, { method = 'GET', body, auth = true, query, retry = true } = {}) {
+export async function request(path, { method = 'GET', body, auth = true, query, retry = true, blob = false } = {}) {
   const url = new URL(ACCOUNTS_BASE + path);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
@@ -136,12 +136,13 @@ export async function request(path, { method = 'GET', body, auth = true, query, 
   }
 
   if (res.status === 401 && auth && retry && t?.refresh) {
-    if (await refreshAccess()) return request(path, { method, body, auth, query, retry: false });
+    if (await refreshAccess()) return request(path, { method, body, auth, query, retry: false, blob });
     clearTokens();
     window.dispatchEvent(new Event(SESSION_EXPIRED));
   }
 
   if (res.status === 204) return null;
+  if (blob && res.ok) return res.blob();
   let data = null;
   const text = await res.text();
   if (text) { try { data = JSON.parse(text); } catch { data = text; } }
@@ -186,8 +187,16 @@ export const authApi = {
 const CD = '/api/co-designer';
 export const coDesignerApi = {
   // -> 202 { conversation_id, job_id, status, conversation_usage }; 409 when the conversation is full
-  chat: ({ message, prompt_type = 'question', task_target = null, conversation_id = null }) =>
-    request(`${CD}/chat/`, { method: 'POST', body: { message, prompt_type, ...(task_target ? { task_target } : {}), ...(conversation_id ? { conversation_id } : {}) } }),
+  chat: ({ message, prompt_type = 'question', task_target = null, conversation_id = null, attachments = [] }) =>
+    request(`${CD}/chat/`, { method: 'POST', body: { message, prompt_type, ...(task_target ? { task_target } : {}), ...(conversation_id ? { conversation_id } : {}), ...(attachments.length ? { attachments } : {}) } }),
+  // a picture, PDF or Word file -> { id, name, kind, pages, total_pages }; the id goes in chat's attachments
+  attach: (file, name) => {
+    const body = new FormData();
+    body.append('file', file, name);
+    return request(`${CD}/attachments/`, { method: 'POST', body });
+  },
+  detach: (id) => request(`${CD}/attachments/${id}/`, { method: 'DELETE' }),       // not sent yet
+  attachmentPage: (id, number) => request(`${CD}/attachments/${id}/pages/${number}/`, { blob: true }),
   job: (id) => request(`${CD}/jobs/${id}/`),
   conversations: () => request(`${CD}/conversations/`),
   conversation: (id) => request(`${CD}/conversations/${id}/`),

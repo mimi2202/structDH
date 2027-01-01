@@ -29,7 +29,7 @@ const TXT_SUB = "text-[#64748b] dark:text-[#94a3b8]";
 const ACCENT = "text-[#0A2F44] dark:text-[#66a4c2]";
 const ROW_BORDER = "border-[#f1f5f9] dark:border-[#1f2937]";
 
-const TABS = ["Overview", "Flexural Design", "Shear Design", "Deflection", "Reinforcement Summary", "Detailing & Schedule"];
+const TABS = ["Overview", "Flexural Design", "Shear Design", "Deflection", "Reinforcement Summary", "Detailing"];
 // what each tab holds, for the cover page of its PDF
 const TAB_NOTES = {
   "Overview": "the complete design document: summary, flexural, shear, deflection and reinforcement sections in full, and the full calculation report, numbered.",
@@ -37,7 +37,7 @@ const TAB_NOTES = {
   "Shear Design": "the shear check against the resistance without shear reinforcement (EC2 6.2.2).",
   "Deflection": "the span/depth deflection check in full (EC2 7.4.2).",
   "Reinforcement Summary": "the bars provided in each direction, with spacing and area.",
-  "Detailing & Schedule": "the reinforcement drawing, bar marks and callouts, anchorage at simple supports and the bending / quantity schedule.",
+  "Detailing": "the reinforcement drawing, detailing checks (EC2 8 and 9), anchorage and laps, bends, typical details, spacers and tying, site notes and the bar schedule.",
 };
 
 /* ================================================================== */
@@ -290,7 +290,7 @@ const StructuralResults = () => {
 
         {/* tabs */}
         <div className="mb-5 flex gap-6 overflow-x-auto border-b border-[#e2e8f0] dark:border-[#1f2937]">
-          {TABS.filter((t) => t !== "Detailing & Schedule" || hasDetailing).map((t) => (
+          {TABS.filter((t) => t !== "Detailing" || hasDetailing).map((t) => (
             <button key={t} onClick={() => setTab(t)}
               className={`-mb-px whitespace-nowrap border-b-2 px-0.5 pb-2.5 text-[12px] font-semibold uppercase tracking-wide transition-colors ${
                 tab === t ? "border-[#0A2F44] dark:border-[#66a4c2] text-[#0A2F44] dark:text-[#66a4c2]"
@@ -307,14 +307,14 @@ const StructuralResults = () => {
             { title: "Shear Design", node: <ShearTab ctx={ctx} /> },
             { title: "Deflection", node: <DeflectionTab ctx={ctx} /> },
             { title: "Reinforcement Summary", node: <ReinforcementTab ctx={ctx} /> },
-            ...(hasDetailing ? [{ title: "Detailing & Schedule", node: <DetailingSchedule det={rawData.detailing} report={rawData.report} drawing={<MemberDetailDrawing det={rawData.detailing} />} /> }] : []),
+            ...(hasDetailing ? [{ title: "Detailing", node: <DetailingSchedule det={rawData.detailing} report={rawData.report} drawing={<MemberDetailDrawing det={rawData.detailing} />} /> }] : []),
           ]} />
         )}
         {tab === "Flexural Design" && <FlexuralTab ctx={ctx} />}
         {tab === "Shear Design" && <ShearTab ctx={ctx} />}
         {tab === "Deflection" && <DeflectionTab ctx={ctx} />}
         {tab === "Reinforcement Summary" && <ReinforcementTab ctx={ctx} />}
-        {tab === "Detailing & Schedule" && hasDetailing && <DetailingSchedule det={rawData.detailing} report={rawData.report} drawing={<MemberDetailDrawing det={rawData.detailing} />} />}
+        {tab === "Detailing" && hasDetailing && <DetailingSchedule det={rawData.detailing} report={rawData.report} drawing={<MemberDetailDrawing det={rawData.detailing} />} />}
 
         {/* footer */}
         <div className="mt-5 flex items-center justify-between border-t border-[#e2e8f0] dark:border-[#1f2937] pt-4">

@@ -20,6 +20,15 @@ const VERSION = "1.0.0";
 /* ---- how to use the inputs that most often raise questions ---- */
 const GUIDES = [
   {
+    q: "Co-designer: showing it a drawing, photo or PDF",
+    a: [
+      "Use File in the message box, or paste or drop the file there. It reads PNG, JPG, WEBP, PDF and Word (.docx) files, up to 4 files of 15 MB with one message. Of a long PDF the first 8 pages are read. For CAD files, export the drawing to PDF first.",
+      "The Co-designer lists what it read and marks what is unclear. It can misread a drawing, so check every dimension, bar and load before you design from them.",
+      "Small text reads best from a PDF export or a close crop. The newest 8 pages in a conversation stay visible to it; attach an older drawing again if you need it.",
+      "Files are sent to the AI model that answers you, so leave out drawings you are not allowed to share.",
+    ],
+  },
+  {
     q: "Community: asking, answering and sharing designs",
     a: [
       "Community (sidebar) is shared by everyone signed in to Sphere Design Hub, across organisations. Ask a question, start a discussion, or share one of your saved designs; others can upvote, answer and follow you.",

@@ -5,7 +5,32 @@
 //   51 closed link (A x B, C hooks)
 import React from "react";
 
-export default function BarShape({ code, dims }) {
+// bars described by segments [dimension, angle] (staircase bars, code 99)
+function BarSketch({ dims, sketch }) {
+  const segs = sketch.map(([k, ang]) => ({ len: dims[k], ang: (ang * Math.PI) / 180 }));
+  const maxL = Math.max(...segs.map((s) => s.len));
+  let x = 0, y = 0;
+  const pts = [[0, 0]], labs = [];
+  segs.forEach((s) => {
+    const L = 14 + 76 * Math.sqrt(s.len / maxL);
+    const nx = x + L * Math.cos(s.ang), ny = y - L * Math.sin(s.ang);
+    labs.push({ x: (x + nx) / 2, y: (y + ny) / 2, t: s.len, vert: Math.abs(Math.sin(s.ang)) > 0.99 });
+    x = nx; y = ny; pts.push([x, y]);
+  });
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs) - 26, y0 = Math.min(...ys) - 14, w = Math.max(...xs) - x0 + 26, hgt = Math.max(...ys) - y0 + 14;
+  return (
+    <svg viewBox={`${x0} ${y0} ${w} ${hgt}`} width={Math.min(w * 1.1, 230)} height={Math.max(hgt * 1.1, 22)} className="text-[#c0392b] dark:text-[#f87171]">
+      <polyline points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.6" />
+      {labs.map((l, i) => (
+        <text key={i} x={l.vert ? l.x + 4 : l.x} y={l.vert ? l.y + 3 : l.y - 4} fontSize="9" textAnchor={l.vert ? "start" : "middle"} fill="currentColor">{l.t}</text>
+      ))}
+    </svg>
+  );
+}
+
+export default function BarShape({ code, dims, sketch }) {
+  if (sketch) return <BarSketch dims={dims} sketch={sketch} />;
   const stroke = "currentColor";
   const lab = { fontSize: 12, fill: "#475569" };
   const cls = "text-[#c0392b] dark:text-[#f87171]";

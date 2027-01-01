@@ -12,7 +12,7 @@ import ToolTabs from '../../components/design/ToolTabs'
 import { listUnassigned, assignToProject, deleteDesign, designRoute, loadDesignState, ELEMENTS } from '../../utils/savedDesigns'
 import useStoreRefresh from '../../utils/useStoreRefresh'
 import { PERSONAL_WS, ALL_WS, projectWsId } from '../../utils/projects'
-import { can } from '../../utils/orgRbac'
+import { can, projectEditable } from '../../utils/orgRbac'
 import { Panel, Btn, Field, TextInput, Notice, Modal, Th, Empty, SectionHeading, CARD_CLASS } from '../org/orgUi'
 import { fmtTs } from '../org/orgFormat'
 
@@ -70,7 +70,7 @@ export default function QuickDesignHome() {
   // organisations where the role allows editing projects.
   const roleIn = Object.fromEntries(workspaces.map((w) => [w.id, w.userRole]))
   const targets = listUserProjects(ALL_WS)
-    .filter((p) => p.status !== 'archived' && (!p.workspace_id || can(roleIn[p.workspace_id], 'project.edit')))
+    .filter((p) => p.status !== 'archived' && (p.server_id || p.workspace_id ? projectEditable(p, roleIn[p.workspace_id]) : true))
   const orgChoices = workspaces.filter((w) => can(w.userRole, 'project.create'))
 
   return (

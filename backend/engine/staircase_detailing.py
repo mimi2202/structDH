@@ -31,10 +31,11 @@ from __future__ import annotations
 import math
 from typing import Dict, List
 
+from engine import detailing_rules as dr
 from engine import foundation_detailing as fd
 
 BOOK_LEG_MM = 500     # book 10.6, marks 05/07/08 legs into the slab / corner legs
-BOB_MM = 75           # book 10.6, marks 05/06
+BOB_MM = 75           # book 10.6, marks 05/06 (longer when the bar cannot be bent that short)
 
 
 def _up(x: float, step: float = 50) -> float:
@@ -89,6 +90,8 @@ def detail_staircase(inp, res, *, width_mm: float, support_width_mm: float, n_me
 
     phi_m, s_m = b["bar"], b["spacing"]
     phi_d, s_d = dist["bar"], dist["spacing"]
+    bob = max(BOB_MM, dr.round_leg(dr.min_leg(phi_m), h - 2 * c))     # EC2 Fig. 8.1: 5 phi past the bend
+    bob = min(bob, h - 2 * c)
 
     # anchorage at full design stress (legs into the floor slab / corner legs)
     lbd_main = _lbd_straight(phi_m, c, s_m, fyd, fck, gamma_c, fyd)
@@ -118,14 +121,14 @@ def detail_staircase(inp, res, *, width_mm: float, support_width_mm: float, n_me
 
     # 01 (book 05): main bottom
     add("01", phi_m, nb(s_m),
-        {"A": leg_slab, "B": Ls, "C": landing_run, "D": BOB_MM},
+        {"A": leg_slab, "B": Ls, "C": landing_run, "D": bob},
         "main bottom: leg into the floor slab at A, flight soffit, landing soffit, bob at C",
         "B", s_m, [["A", 0], ["B", -theta], ["C", 0], ["D", 90]], "05")
 
     # 02 (book 06): landing top, crossing into the flight soffit
     leg02 = _up(max(0.3 * Ls, lbd_main["lbd_mm"]))
     add("02", phi_m, nb(s_m),
-        {"A": leg02, "B": landing_run + x_cross, "C": BOB_MM},
+        {"A": leg02, "B": landing_run + x_cross, "C": bob},
         "landing top, crossing at B into the flight soffit; bob at C",
         "T/B", s_m, [["A", -theta], ["B", 0], ["C", -90]], "06")
 
@@ -175,7 +178,7 @@ def detail_staircase(inp, res, *, width_mm: float, support_width_mm: float, n_me
                    **anc, "available_mm": avail,
                    "status": "OK" if anc["lbd_mm"] <= avail + 1e-6 else "NOT OK"}
 
-    return {
+    det = {
         "element": "staircase", "width_mm": W, "support_width_mm": support_width_mm,
         "theta_deg": theta, "sloping_length_mm": Ls, "landing_run_mm": landing_run,
         "x_cross_mm": x_cross, "hog_flight_mm": ext_f, "hog_landing_mm": ext_l,
@@ -184,3 +187,6 @@ def detail_staircase(inp, res, *, width_mm: float, support_width_mm: float, n_me
         "schedule": rows, "summary": fd.summarise(rows),
         "status": anchorage_C["status"],
     }
+    return dr.attach(det, fck=fck, fyk=fyk, gamma_c=gamma_c, gamma_s=gamma_s, h=h, cover=c,
+                     main={"phi": phi_m, "s": s_m}, top={"phi": t["bar"], "s": t["spacing"]} if t else None,
+                     dist={"phi": phi_d, "s": s_d}, riser=inp.riser_mm, going=inp.going_mm, L1=L1, Ls=Ls, L2=L2)

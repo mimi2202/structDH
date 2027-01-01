@@ -26,13 +26,13 @@ const SHR = DIAGRAM.shear;
 
 // Overview, then one tab per check in depth; "Download" prints the tab on
 // screen behind a cover page.
-const TABS = ["Overview", "Flexural Design", "Shear Design", "Deflection & Durability", "Detailing & Schedule"];
+const TABS = ["Overview", "Flexural Design", "Shear Design", "Deflection & Durability", "Detailing"];
 const TAB_NOTES = {
   "Overview": "the complete design document: summary, flexural, shear, deflection and durability sections in full, and the full calculation report, numbered.",
   "Flexural Design": "loads, pattern loading and the continuous analysis, then the span (sagging) and support (hogging) reinforcement.",
   "Shear Design": "design shear at each support, reduced to d from the face, against the resistance without shear reinforcement (EC2 6.2.2).",
   "Deflection & Durability": "span/depth deflection check (EC2 7.4.2), cover for exposure, fire resistance and crack control.",
-  "Detailing & Schedule": "the reinforcement drawing, bar marks and callouts, anchorage at simple supports and the bending / quantity schedule.",
+  "Detailing": "the reinforcement drawing, detailing checks (EC2 8 and 9), anchorage and laps, bends, typical details, spacers and tying, site notes and the bar schedule.",
 };
 
 export default function ContinuousSlabResults() {
@@ -245,7 +245,7 @@ export default function ContinuousSlabResults() {
           { title: "Flexural Design", node: flexuralNode },
           { title: "Shear Design", node: shearNode },
           { title: "Deflection & Durability", node: deflectionNode },
-          ...(data.detailing ? [{ title: "Detailing & Schedule", node: <DetailingSchedule det={data.detailing} report={report} drawing={<MemberDetailDrawing det={data.detailing} />} /> }] : []),
+          ...(data.detailing ? [{ title: "Detailing", node: <DetailingSchedule det={data.detailing} report={report} drawing={<MemberDetailDrawing det={data.detailing} />} /> }] : []),
         ]} />
       )}
 
@@ -254,7 +254,7 @@ export default function ContinuousSlabResults() {
       {tab === "Shear Design" && shearNode}
 
       {tab === "Deflection & Durability" && deflectionNode}
-      {tab === "Detailing & Schedule" && <DetailingSchedule det={data.detailing} report={report} drawing={data.detailing && <MemberDetailDrawing det={data.detailing} />} />}
+      {tab === "Detailing" && <DetailingSchedule det={data.detailing} report={report} drawing={data.detailing && <MemberDetailDrawing det={data.detailing} />} />}
 
       <div className="cb-no-print mt-6 flex items-center justify-between border-t border-[#e2e8f0] pt-4 dark:border-[#334155]">
         <button onClick={() => guardNavigation(() => navigate("/continuous-slab"))} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium ${SUB} hover:bg-[#f1f5f9] dark:hover:bg-[#1f2937]`}><FiArrowLeft size={15} /> Back to Input</button>

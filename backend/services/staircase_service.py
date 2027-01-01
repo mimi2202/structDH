@@ -5,6 +5,7 @@
 import math
 
 from engine.staircase_engine import StaircaseInput, design_staircase, F3_CAP
+from engine import detailing_rules as dr
 from engine.staircase_detailing import detail_staircase
 from models.staircase_schemas import StaircaseRequest
 from services.report_front_matter import (
@@ -309,4 +310,5 @@ def _detailing_section(request, det):
         rows.append(R(f"Total {e['type_size']}", f"{e['total_length_m']:.2f} m x {e['unit_mass_kg_m']:.3f} kg/m",
                       f"{e['mass_kg']:.2f} kg ({e['tonnes']:.4f} t), {e['pieces_12m']} pcs of 12 m"))
     rows.append(R("Total reinforcement", "all marks", f"{det['summary']['total_mass_kg']:.2f} kg"))
+    rows += [R(x["ref"], x["calc"], x["out"]) for x in dr.report_rows(det)]
     return {"title": "8. Detailing and Bar Bending Schedule (EC2 8, 9.2, 9.3)", "rows": rows}

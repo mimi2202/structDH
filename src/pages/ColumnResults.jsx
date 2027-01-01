@@ -44,7 +44,7 @@ const TAB_COVER = {
   interaction: ["Interaction", "the N-M interaction diagram for the section with the design actions plotted."],
   levels: ["Per level", "axial load, moments, slenderness and utilisation at every storey."],
   checks: ["Checks", "each code check in full for the selected storey (EC2 5.8, 6.1, 9.5)."],
-  detailing: ["Detailing & Schedule", "the reinforcement drawing per storey (laps, link zones, cross-ties), bar marks and the bending / quantity schedule."],
+  detailing: ["Detailing", "the reinforcement drawing, detailing checks (EC2 8 and 9), anchorage and laps, bends, typical details, spacers and tying, site notes and the bar schedule."],
 };
 
 export default function ColumnResults() {
@@ -196,7 +196,7 @@ export default function ColumnResults() {
 
         <div className="flex gap-6 overflow-x-auto border-b border-[#e2e8f0] dark:border-[#334155]">
           {[["overview", "Overview"], ["interaction", "Interaction"],
-            ["levels", "Per level"], ["checks", "Checks"], ["detailing", "Detailing & Schedule"]].map(([k, label]) => (
+            ["levels", "Per level"], ["checks", "Checks"], ["detailing", "Detailing"]].map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)}
               className={`-mb-px whitespace-nowrap border-b-2 px-0.5 pb-2.5 text-[12px] font-semibold uppercase tracking-wide transition-colors ${
                 tab === k ? "border-[#0A2F44] text-[#0A2F44] dark:border-[#66a4c2] dark:text-[#66a4c2]"
@@ -214,7 +214,7 @@ export default function ColumnResults() {
             { title: "Per Level", node: <LevelsTab r={r} isBiaxial={isBiaxial} /> },
             { title: "Code Checks", node: <ChecksTab r={r} levels={levels} shown={shown} shownIdx={shownIdx}
                 setLevelIdx={setLevelIdx} varies={varies} /> },
-            ...(r.bar_detailing ? [{ title: "Detailing & Schedule", node: <DetailingSchedule det={r.bar_detailing} report={r.report} drawing={<MemberDetailDrawing det={r.bar_detailing} />} /> }] : []),
+            ...(r.bar_detailing ? [{ title: "Detailing", node: <DetailingSchedule det={r.bar_detailing} report={r.report} drawing={<MemberDetailDrawing det={r.bar_detailing} />} /> }] : []),
           ]} />
         )}
         {tab === "interaction" && (

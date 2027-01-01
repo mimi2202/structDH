@@ -7,6 +7,7 @@ import { exportElementToPdf } from "../utils/exportPdf";
 import { buildCoverHtml } from "../utils/reportCover";
 import ReportSections from "../components/ReportSections";
 import FullDocument from "../components/results/FullDocument";
+import DetailingSchedule from "../components/results/DetailingSchedule";
 import DesignTopBar from "../components/results/DesignTopBar";
 import { DIAGRAM, momentColor } from "../components/results/diagramTheme";
 
@@ -15,13 +16,13 @@ const SUB = "text-[#64748b] dark:text-[#94a3b8]";
 const MAIN = "text-[#0F172A] dark:text-white";
 const TITLE = "text-[13px] font-bold uppercase tracking-wide text-[#0A2F44] dark:text-[#66a4c2]";
 
-const TABS = ["Overview", "Loading & Analysis", "Flexural Design", "Deflection & Shear", "Detailing & Schedule"];
+const TABS = ["Overview", "Loading & Analysis", "Flexural Design", "Deflection & Shear", "Detailing"];
 const TAB_NOTES = {
   "Overview": "the complete design document: summary, loading and analysis, flexural, deflection and shear, detailing and bar schedule in full, and the full calculation report, numbered.",
   "Loading & Analysis": "loads on the flight and landing (EN 1991-1-1, EN 1990 Eq. 6.10) and the force-method analysis of the pinned frame: bending moment, shear and axial force.",
   "Flexural Design": "bottom steel for the span moment, top steel for the hogging moment at the landing junction, and distribution steel.",
   "Deflection & Shear": "span/effective depth check (EC2 7.4.2) and shear without shear reinforcement with the frame's axial force (EC2 6.2.2).",
-  "Detailing & Schedule": "bar arrangement (EC2 9.3), anchorage at the landing support (EC2 9.2.1.4) and the reinforcement bending/quantity schedule.",
+  "Detailing": "the reinforcement drawing, detailing checks (EC2 8 and 9), anchorage and laps, bends, typical details, spacers and tying, site notes and the bar schedule.",
 };
 const f2 = (v, n = 2) => (v == null ? "-" : Number(v).toFixed(n));
 
@@ -239,7 +240,7 @@ export default function StaircaseResults() {
             { title: "Loading & Analysis", node: loadingNode },
             { title: "Flexural Design", node: flexuralNode },
             { title: "Deflection & Shear", node: deflShearNode },
-            { title: "Detailing & Schedule", node: <DetailingTab r={r} /> },
+            { title: "Detailing", node: <DetailingTab r={r} /> },
           ]} />
         )}
 
@@ -249,7 +250,7 @@ export default function StaircaseResults() {
 
         {tab === "Deflection & Shear" && deflShearNode}
 
-        {tab === "Detailing & Schedule" && <DetailingTab r={r} />}
+        {tab === "Detailing" && <DetailingTab r={r} />}
 
         <p className={`text-xs ${SUB}`}>
           Computed per EN 1992-1-1 (design and detailing), with the frame solved exactly by the force method.
@@ -402,26 +403,18 @@ function TabBar({ tab, setTab }) {
 // ---------------------------------------------------------------- detailing (book 9.9 / 10.6)
 function DetailingTab({ r }) {
   const det = r.detailing;
-  if (!det) return <Panel title="Detailing & Schedule"><p className={`text-sm ${SUB}`}>Run the design again to get the detailing and bar schedule.</p></Panel>;
+  if (!det) return <DetailingSchedule />;
   const a = det.anchorage_C, lm = det.lbd_main;
-  const dias = det.summary.by_diameter.map((e) => e.type_size);
-  const th = "px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-[#64748b] dark:text-[#94a3b8] border-b border-[#e2e8f0] dark:border-[#334155]";
-  const td = `px-2 py-1.5 align-middle border-b border-[#f1f5f9] dark:border-[#334155] ${MAIN}`;
   return (
-    <>
-      <Panel title="Section A–B–C">
+    <DetailingSchedule det={det} report={r.report} drawing={(
+      <>
         <StairSection r={r} />
         <p className={`mt-2 text-xs ${SUB}`}>
           Schematic, to scale. Solid = bottom bars, dashed = top bars. The landing top bar (02) crosses at the knee into the flight soffit,
           {` ${f2(det.x_cross_mm, 0)} mm past B ((h − 2c)/tan θ).`}
         </p>
-      </Panel>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Panel title="Bar Callouts (Drawing)">
-          {det.schedule.map((b) => <KV key={b.mark} label={`Mark ${b.mark}`} value={b.callout} strong />)}
-          <p className={`mt-2 text-xs ${SUB}`}>number, size, bar mark, spacing (mm) and layer (B / T / NB / NT).</p>
-        </Panel>
+      </>
+    )}>
         <Panel title="Anchorage (EC2 8.4, 9.2.1.4)">
           <KV label="l_bd main bars at f_yd" value={`${f2(lm.lbd_mm, 0)} mm (α2 = ${f2(lm.alpha2, 3)})`} />
           <KV label="Leg into floor slab at A" value={`max(500, l_bd) = ${det.leg_slab_mm} mm`} />
@@ -431,59 +424,7 @@ function DetailingTab({ r }) {
           <KV label="l_bd required / available (t − c)" value={`${f2(a.lbd_mm, 0)} / ${f2(a.available_mm, 0)} mm`} strong warn={a.status !== "OK"} />
           <KV label="Status" value={a.status} warn={a.status !== "OK"} />
         </Panel>
-      </div>
-
-      <Panel title="Reinforcement Bending / Quantity Schedule">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr>{["S/No", "Bar mark", "Type & size", "No. of bars", "No. of members", "Shape", "Length (m)", "Total length (m)", ...dias.map((d) => `${d} (kg)`)].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
-            <tbody>
-              {det.schedule.map((b, i) => (
-                <tr key={b.mark}>
-                  <td className={td}>{i + 1}</td><td className={td}>{b.mark}</td>
-                  <td className={td}>{b.type_size}</td><td className={td}>{b.n_bars}</td><td className={td}>{b.n_members}</td>
-                  <td className={td}><BarSketch b={b} /></td>
-                  <td className={td}>{b.length_m.toFixed(3)}</td><td className={td}>{b.total_length_m.toFixed(3)}</td>
-                  {dias.map((d) => <td key={d} className={td}>{d === b.type_size ? b.mass_kg.toFixed(2) : ""}</td>)}
-                </tr>
-              ))}
-              {[["TOTAL (kg)", (e) => e.mass_kg.toFixed(2)], ["TOTAL (tonnes)", (e) => e.tonnes.toFixed(4)], ["Pieces (12 m)", (e) => `${e.pieces_12m} pcs`]].map(([lab, fn]) => (
-                <tr key={lab}><td className={`${td} text-right font-semibold`} colSpan={9}>{lab}</td>
-                  {det.summary.by_diameter.map((e) => <td key={e.type_size} className={`${td} font-semibold`}>{fn(e)}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className={`mt-2 text-xs ${SUB}`}>
-          Cut length = sum of the shape dimensions (BS 8666 bend deductions not applied). Bars across the width = floor((W − 2c)/s) + 1.
-          Total {det.summary.total_mass_kg} kg for {det.schedule[0]?.n_members} staircase(s).
-        </p>
-      </Panel>
-      <ReportSections report={r.report} match={/Detailing/i} heading="Detailing and bar schedule — calculation" />
-    </>
-  );
-}
-
-function BarSketch({ b }) {
-  const segs = b.sketch.map(([k, ang]) => ({ len: b.dims_mm[k], ang: (ang * Math.PI) / 180 }));
-  const maxL = Math.max(...segs.map((s) => s.len));
-  let x = 0, y = 0;
-  const pts = [[0, 0]], labs = [];
-  segs.forEach((s) => {
-    const L = 14 + 76 * Math.sqrt(s.len / maxL);
-    const nx = x + L * Math.cos(s.ang), ny = y - L * Math.sin(s.ang);
-    labs.push({ x: (x + nx) / 2, y: (y + ny) / 2, t: s.len, vert: Math.abs(Math.sin(s.ang)) > 0.99 });
-    x = nx; y = ny; pts.push([x, y]);
-  });
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  const x0 = Math.min(...xs) - 26, y0 = Math.min(...ys) - 14, w = Math.max(...xs) - x0 + 26, hgt = Math.max(...ys) - y0 + 14;
-  return (
-    <svg viewBox={`${x0} ${y0} ${w} ${hgt}`} width={Math.min(w * 1.1, 230)} height={Math.max(hgt * 1.1, 22)} className="text-[#0A2F44] dark:text-[#66a4c2]">
-      <polyline points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.6" />
-      {labs.map((l, i) => (
-        <text key={i} x={l.vert ? l.x + 4 : l.x} y={l.vert ? l.y + 3 : l.y - 4} fontSize="9" textAnchor={l.vert ? "start" : "middle"} fill="currentColor">{l.t}</text>
-      ))}
-    </svg>
+    </DetailingSchedule>
   );
 }
 

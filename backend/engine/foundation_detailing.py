@@ -18,15 +18,16 @@ Buildings", Ubani O. U., EC2), sections 9.1.2, 9.1.6, 9.10 and 10.2.
     if the anchorage needs it), straight length = footing - 2 covers,
     number = floor((width - 2 covers)/spacing) + 1, cut length = sum of
     the dimensions (the book's convention; no BS 8666 bend deduction).
-  - Starter bars (book 10.2, mark 05): L-bars with a 300 mm foot on the
-    bottom mat, projecting above the footing by the soil depth plus the
+  - Starter bars (book 10.2, mark 05): L-bars with a foot of at least 300 mm
+    and two mat spacings (so that it is tied to two bars) on the bottom mat, projecting above the footing by the soil depth plus the
     EC2 8.7.3 lap l0 = alpha6 l_b,rqd (alpha6 = 1.5) >= max(0.3 alpha6
     l_b,rqd, 15 phi, 200) (book 9.1.6) unless a projection is entered.
   - Links to the starters (book 9.10 drawing, 10.2 mark 03): closed links
     over the column stub (footing top to the start of the lap), number =
     floor(stub/spacing) + 1 (book: 1100/200 -> 6, 1200/200 -> 7), spacing
     200 mm but not more than EC2 9.5.3(3), sides = column - 2 column covers,
-    cut length = 2(A + B) + 2 x 50 hooks.
+    cut length = 2(A + B) + 2 hooks of max(5 phi, 50) (EC2 Fig. 8.5), plus
+    two links per column within the footing depth to hold the starters.
   - Mass per metre from the book's table (0.395, 0.616, 0.888, 1.579,
     2.466 kg/m ...); pieces = 12 m stock lengths, ceil(total length / 12).
 """
@@ -36,14 +37,14 @@ import math
 from typing import Dict, List, Optional
 
 from engine.combined_footing_engine import _fctm
+from engine.detailing_rules import eta1_top, link_hook, min_leg, round_leg
 
 UNIT_MASS = {6: 0.222, 8: 0.395, 10: 0.616, 12: 0.888, 16: 1.579, 20: 2.466,
              25: 3.854, 32: 6.313, 40: 9.864}
 STOCK_LENGTH_M = 12.0
 LEG_MIN_MM = 150      # book 10.2, marks 01/02
-STARTER_FOOT_MM = 300  # book 10.2, mark 05
+STARTER_FOOT_MM = 300  # book 10.2, mark 05 (minimum; see starter_foot)
 LINK_SPACING_MM = 200  # book 9.10 (6-Y8-03-200 / 7-Y8-03-200)
-LINK_HOOK_MM = 50      # book 10.2, mark 03
 
 
 def unit_mass(phi: float) -> float:
@@ -99,14 +100,19 @@ def edge_anchorage(*, label: str, phi: float, spacing: float, As_prov: float, co
     lbd_full = a1b * a2b * lbrqd_full      # book 9.10: full design stress, bent bar
     # leg needed to make up the bent-bar anchorage beyond the straight run
     leg_need = max(lbd_bent - avail, 0.0)
-    leg = max(LEG_MIN_MM, math.ceil(leg_need / 25) * 25)
     leg_max = h - 2 * cover
+    straight_ok = lbd_straight <= avail
+    # the leg must also be long enough to bend (EC2 Fig. 8.1: 5 phi past the bend);
+    # a bar that anchors straight and has no room for a leg stays straight
+    leg = round_leg(max(LEG_MIN_MM, min_leg(phi), leg_need), leg_max)
+    if straight_ok and leg > leg_max:
+        leg = 0
     return {
         "label": label, "phi_mm": phi, "x_mm": x, "R_kN_m": R, "ze_mm": ze, "zi_mm": zi,
         "Fs_kN_m": Fs, "sigma_s_MPa": sigma, "fbd_MPa": bond_strength(fck, gamma_c),
         "cd_mm": cd, "lb_rqd_mm": lbrqd, "lb_min_mm": lb_min,
         "lbd_straight_mm": lbd_straight, "available_straight_mm": avail,
-        "straight_ok": lbd_straight <= avail,
+        "straight_ok": straight_ok,
         "alpha1": a1b, "alpha2": a2b, "lbd_bent_mm": lbd_bent,
         "lbd_full_mm": lbd_full, "lbd_full_phi": lbd_full / phi,
         "leg_mm": leg, "leg_max_mm": leg_max,
@@ -131,18 +137,31 @@ def schedule_row(mark: str, phi: float, n_bars: int, n_members: int, shape: str,
 def mat_row(mark: str, phi: float, spacing: float, span_mm: float, across_mm: float,
             cover: float, leg: float, n_members: int, description: str) -> Dict:
     n = bar_count(across_mm, cover, spacing)
-    row = schedule_row(mark, phi, n, n_members, "21",
-                       {"A": leg, "B": span_mm - 2 * cover, "C": leg}, description)
+    run = span_mm - 2 * cover
+    row = schedule_row(mark, phi, n, n_members, "21", {"A": leg, "B": run, "C": leg}, description) if leg > 0 \
+        else schedule_row(mark, phi, n, n_members, "00", {"A": run}, description)
+    row["leg_mm"], row["straight_mm"] = round(leg), round(run)
     row["callout"] = f"{n}-Y{phi:.0f}-{mark}-{spacing:.0f}"
     row["spacing_mm"] = spacing
     return row
 
 
+def top_mat_leg(phi: float, h: float, cover: float) -> float:
+    """Legs of a top mat: 150 mm or the shortest bendable leg; 0 (straight) without the depth for it."""
+    leg = round_leg(max(LEG_MIN_MM, min_leg(phi)), h - 2 * cover)
+    return leg if leg <= h - 2 * cover else 0
+
+
+def starter_foot(phi: float, mat_spacing: float) -> float:
+    """Foot on the bottom mat: 300 mm, and over two mat bars, and long enough to bend."""
+    return math.ceil(max(STARTER_FOOT_MM, 2 * mat_spacing, min_leg(phi)) / 25) * 25
+
+
 def starter_row(mark: str, phi: float, n_per_col: int, n_cols: int, n_members: int,
-                h: float, cover: float, mat_phi: float, projection_mm: float) -> Dict:
+                h: float, cover: float, mat_phi: float, projection_mm: float, foot_mm: float = STARTER_FOOT_MM) -> Dict:
     vertical = h - cover - 2 * mat_phi + projection_mm
     row = schedule_row(mark, phi, n_per_col * n_cols, n_members, "11",
-                       {"A": vertical, "B": STARTER_FOOT_MM}, "starter bars")
+                       {"A": vertical, "B": foot_mm}, "starter bars")
     row["callout"] = f"{n_per_col * n_cols}-Y{phi:.0f}-{mark}"
     return row
 
@@ -153,17 +172,26 @@ def link_spacing(starter_phi: float, b_min: float) -> float:
     return math.floor(min(LINK_SPACING_MM, 20 * starter_phi, b_min, 400) / 25) * 25
 
 
+LINKS_IN_FOOTING = 2   # hold the starter cage while the footing is cast
+
+
+def closed_link(mark: str, phi: float, n: int, n_members: int, a_mm: float, b_mm: float, description: str) -> Dict:
+    """Closed link, BS 8666 shape 51: length = 2(A + B) + two hooks of
+    max(5 phi, 50) (EC2 Fig. 8.5; for Y8 / Y10 the 50 mm of the book)."""
+    hook = link_hook(phi)
+    row = schedule_row(mark, phi, n, n_members, "51", {"A": a_mm, "B": b_mm, "C": hook}, description)
+    length_m = (2 * (a_mm + b_mm) + 2 * hook) / 1000
+    total = length_m * n * n_members
+    row.update(length_m=round(length_m, 3), total_length_m=round(total, 3), mass_kg=round(total * unit_mass(phi), 2))
+    return row
+
+
 def link_row(mark: str, phi: float, n_per_col: int, n_cols: int, n_members: int,
              a_mm: float, b_mm: float, spacing: float) -> Dict:
-    """Closed link, book 10.2 mark 03 (BS 8666 shape 51): cut length =
-    2(A + B) + two 50 mm hooks (book: 160 x 160 -> 0.74 m)."""
-    row = schedule_row(mark, phi, n_per_col * n_cols, n_members, "51",
-                       {"A": a_mm, "B": b_mm, "C": LINK_HOOK_MM}, "links to the starter bars")
-    length_m = (2 * (a_mm + b_mm) + 2 * LINK_HOOK_MM) / 1000
-    total = length_m * row["n_bars"] * n_members
-    row.update(length_m=round(length_m, 3), total_length_m=round(total, 3),
-               mass_kg=round(total * unit_mass(phi), 2), spacing_mm=spacing,
-               callout=f"{n_per_col}-Y{phi:.0f}-{mark}-{spacing:.0f}")
+    """Links over the column stub (book 10.2 mark 03: 160 x 160 -> 0.74 m) and within the footing."""
+    row = closed_link(mark, phi, (n_per_col + LINKS_IN_FOOTING) * n_cols, n_members, a_mm, b_mm,
+                      f"links to the starter bars ({n_per_col} over the stub + {LINKS_IN_FOOTING} in the footing, per column)")
+    row.update(spacing_mm=spacing, callout=f"{n_per_col}-Y{phi:.0f}-{mark}-{spacing:.0f} + {LINKS_IN_FOOTING}-Y{phi:.0f}-{mark}")
     return row
 
 

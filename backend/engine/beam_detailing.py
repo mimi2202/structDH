@@ -29,11 +29,11 @@ import math
 from typing import Dict, List
 
 from engine.foundation_detailing import (
-    lb_rqd, bond_strength, _alpha2_straight, _alphas_bent, schedule_row, summarise, unit_mass,
+    lb_rqd, bond_strength, _alpha2_straight, _alphas_bent, schedule_row, summarise, closed_link,
 )
+from engine import detailing_rules as dr
 
 LINK_START_MM = 50
-LINK_HOOK_MM = 50
 HANGER_MIN_PHI = 12
 
 
@@ -58,9 +58,10 @@ def end_anchorage(*, phi: float, n_bars: int, VEd_kN: float, cover: float, suppo
     lbd_bent = max(a1 * a2 * lbrqd, lb_min)
     straight_ok = lbd_straight <= avail
     leg = 0.0
-    if not straight_ok:
-        leg = _ceil25(max(lbd_bent - avail, 5 * phi))   # Fig. 8.1: straight extension >= 5 phi after the bend
     leg_max = h - 2 * (cover + link_phi)
+    if not straight_ok:
+        # Fig. 8.1: 5 phi straight after the bend -> leg >= inside radius + phi + 5 phi outside
+        leg = dr.round_leg(max(lbd_bent - avail, dr.min_leg(phi)), leg_max)
     return {
         "phi_mm": phi, "As_mm2": round(As, 0), "F_E_kN": round(F_E, 2), "sigma_s_MPa": round(sigma, 1),
         "fbd_MPa": round(bond_strength(fck, gamma_c), 3), "cd_mm": round(cd, 1),
@@ -98,11 +99,12 @@ def beam_detailing(*, support: str, span_mm: float, b: float, h: float, cover: f
     elif cantilever:
         # full design stress at the fixed end: anchor into the support / back span
         fyd = fyk / 1.15
-        lbrqd_full = lb_rqd(main_phi, fyd, fck)
+        eta1 = dr.eta1_top(h)                         # top bars: poor bond when h > 250 (EC2 Fig. 8.2)
+        lbrqd_full = lb_rqd(main_phi, fyd, fck) / eta1
         a1, a2 = _alphas_bent(main_phi, min(c_bar, gap / 2))
         lbd = max(a1 * a2 * lbrqd_full, 0.3 * lbrqd_full, 10 * main_phi, 100)
         anchorage = {"phi_mm": main_phi, "lbd_bent_mm": round(lbd, 1), "lb_rqd_mm": round(lbrqd_full, 1),
-                     "fbd_MPa": round(bond_strength(fck), 3), "alpha1": a1, "alpha2": round(a2, 3),
+                     "fbd_MPa": round(bond_strength(fck) * eta1, 3), "eta1": eta1, "alpha1": a1, "alpha2": round(a2, 3),
                      "into_support_mm": round(_ceil25(lbd)), "status": "OK", "cantilever": True}
         warnings.append(f"Cantilever: the top bars must be anchored {anchorage['into_support_mm']} mm (l_bd at full design stress) "
                         "into the supporting member or back span; detail that length in the support.")
@@ -140,12 +142,8 @@ def beam_detailing(*, support: str, span_mm: float, b: float, h: float, cover: f
     la, lb = b - 2 * cover, h - 2 * cover
     links_run = max(clear - 2 * LINK_START_MM, 0)
     n_links = int(math.floor(links_run / link_spacing + 1e-9)) + 1
-    r3 = schedule_row("03", link_phi, n_links, n_members, "51", {"A": la, "B": lb, "C": LINK_HOOK_MM},
-                      f"closed links, {link_legs} legs")
-    length_m = (2 * (la + lb) + 2 * LINK_HOOK_MM) / 1000
-    total = length_m * n_links * n_members
-    r3.update(length_m=round(length_m, 3), total_length_m=round(total, 3),
-              mass_kg=round(total * unit_mass(link_phi), 2), spacing_mm=link_spacing,
+    r3 = closed_link("03", link_phi, n_links, n_members, la, lb, f"closed links, {link_legs} legs")
+    r3.update(spacing_mm=link_spacing,
               callout=f"{n_links}-Y{link_phi:.0f}-03-{link_spacing:.0f}")
     rows.append(r3)
 
@@ -156,7 +154,7 @@ def beam_detailing(*, support: str, span_mm: float, b: float, h: float, cover: f
         warnings.append(f"Clear gap between the main bars {gap:.0f} mm < {min_gap:.0f} mm (EC2 8.2): use two layers or larger bars.")
 
     status = "OK" if (anchorage is None or anchorage["status"] == "OK") and spacing_ok else "NOT OK"
-    return {
+    det = {
         "element": "beam", "support": support, "status": status, "warnings": warnings,
         "anchorage": anchorage,
         "bar_gap_mm": round(gap, 1), "bar_gap_min_mm": min_gap, "spacing_ok": spacing_ok,
@@ -171,6 +169,7 @@ def beam_detailing(*, support: str, span_mm: float, b: float, h: float, cover: f
                       "start_mm": LINK_START_MM, "mark": "03"},
         },
     }
+    return dr.attach(det, fck=fck, fyk=fyk)
 
 
 def detailing_report_rows(det: Dict, ref_prefix: str = "EC2") -> List[Dict]:
@@ -191,10 +190,10 @@ def detailing_report_rows(det: Dict, ref_prefix: str = "EC2") -> List[Dict]:
              "out": "straight OK" if a["straight_ok"] else "bend up"},
         ]
         if not a["straight_ok"]:
-            rows.append({"ref": "EC2 Table 8.2", "calc": f"Bent bar: α1 = {a['alpha1']}, α2 = {a['alpha2']}; l_bd = {a['lbd_bent_mm']:.0f} mm → leg = max(l_bd − available; 5φ), to 25 mm",
+            rows.append({"ref": "EC2 Table 8.2", "calc": f"Bent bar: α1 = {a['alpha1']}, α2 = {a['alpha2']}; l_bd = {a['lbd_bent_mm']:.0f} mm → leg = max(l_bd − available; r + φ + 5φ), to 25 mm",
                          "out": f"leg {a['leg_mm']:.0f} mm ≤ {a['leg_max_mm']:.0f} mm: {a['status']}"})
     elif a:
-        rows.append({"ref": "EC2 8.4.4", "calc": f"Cantilever top bars at full design stress: l_bd = α1 α2 l_b,rqd = {a['lbd_bent_mm']:.0f} mm",
+        rows.append({"ref": "EC2 8.4.4", "calc": f"Cantilever top bars at full design stress, η1 = {a['eta1']} (EC2 Fig. 8.2): l_bd = α1 α2 l_b,rqd = {a['lbd_bent_mm']:.0f} mm",
                      "out": f"anchor {a['into_support_mm']} mm into the support"})
     rows.append({"ref": "EC2 8.2(2)", "calc": f"Clear gap between main bars ≥ max(φ; d_g + 5; 20) = {det['bar_gap_min_mm']:.0f} mm",
                  "out": f"{det['bar_gap_mm']:.0f} mm: {'OK' if det['spacing_ok'] else 'NOT OK'}"})
@@ -206,4 +205,4 @@ def detailing_report_rows(det: Dict, ref_prefix: str = "EC2") -> List[Dict]:
                  "out": f"{det['summary']['total_mass_kg']:.2f} kg"})
     for w in det["warnings"]:
         rows.append({"ref": "Note", "calc": w, "out": "-"})
-    return rows
+    return rows + dr.report_rows(det)

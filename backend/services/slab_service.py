@@ -264,7 +264,7 @@ def calculate_slab_design(request: SlabDesignRequest) -> SlabDesignResult:
 def _attach_detailing(request: SlabDesignRequest, result: SlabDesignResult) -> None:
     """Bar marks, schedule and drawing data for the designed panel
     (engine/member_detailing.py); a report section is appended."""
-    from engine.member_detailing import slab_panel_detailing
+    from engine.member_detailing import cantilever_slab_detailing, slab_panel_detailing
     from models.schemas import ReportRow
     slab_type = _enum(request.slab_type)
     cont = _enum(request.continuity)
@@ -273,11 +273,10 @@ def _attach_detailing(request: SlabDesignRequest, result: SlabDesignResult) -> N
                   fyk=parse_fy(request.materials.steel_grade), support_width_mm=request.support_width_mm,
                   n_members=request.n_members)
     if slab_type == "one_way":
-        if cont == "cantilever":
-            result.detailing = {"not_available": "Cantilever slabs: the main steel is at the top; detailing is not produced for this case yet."}
-            return
         bs, ts = result.reinforcement.bottom_steel, result.reinforcement.top_steel
-        det = slab_panel_detailing(
+        det = cantilever_slab_detailing(
+            span_mm=g.span_lx * 1000, width_mm=g.span_ly * 1000 if g.span_ly else None,
+            top={"phi": float(ts["bar_diameter"]), "s": float(ts["spacing"])}, **common) if cont == "cantilever" else slab_panel_detailing(
             slab_type="one_way", lx_mm=g.span_lx * 1000, ly_mm=g.span_ly * 1000 if g.span_ly else None,
             bottom_x={"phi": float(bs["bar_diameter"]), "s": float(bs["spacing"])}, bottom_y=None,
             top_x={"phi": float(ts["bar_diameter"]), "s": float(ts["spacing"])} if ts and ts.get("bar_diameter") else None, top_y=None,

@@ -90,13 +90,14 @@ function Elevation({ g, uid }) {
     <svg viewBox={`0 0 ${x0 + W + 70} ${H}`} className={`w-full ${WRAP}`} role="img" aria-label={slab ? "Slab elevation" : "Beam elevation"}>
       <text x={x0} y={16} {...txt} fontWeight="700">ELEVATION</text>
       <rect x={X(0)} y={Y(0)} width={g.overall_mm * sx} height={Hd} {...outline} />
-      {g.supports_x.map((xc, i) => <Hatch key={i} id={`${uid}s${i}`} x={X(xc - a / 2)} y={Y(g.h_mm)} w={a * sx} h={slab ? 30 : 20} />)}
+      {(g.hatch_x || g.supports_x).map((xc, i) => <Hatch key={i} id={`${uid}s${i}`} x={X(xc - a / 2)} y={Y(g.h_mm)} w={a * sx} h={slab ? 30 : 20} />)}
       {/* links */}
       {(g.links || []).map((z, i) => ticks(z.x1, z.x2, z.spacing).map((xm, k) => (
         <line key={`${i}-${k}`} x1={X(xm)} y1={Y(c)} x2={X(xm)} y2={Y(g.h_mm - c)} stroke={RED} strokeWidth="0.9" opacity="0.75" />
       )))}
       {/* slab distribution bars, end-on */}
-      {g.dist && ticks(c, g.overall_mm - c, g.dist.spacing, 70).map((xm, k) => <circle key={`db${k}`} cx={X(xm)} cy={yB - 4} r="1.8" fill={RED} />)}
+      {g.cantilever && <path d={`M${X(0)},${Y(0) - 8} v${Hd / 2 + 2} l-5,4 l10,6 l-5,4 v${Hd / 2 + 2}`} fill="none" stroke={DIM} strokeWidth="1" />}
+      {g.dist && ticks(g.dist.bottom_from ?? c, g.overall_mm - c, g.dist.spacing, 70).map((xm, k) => <circle key={`db${k}`} cx={X(xm)} cy={yB - 4} r="1.8" fill={RED} />)}
       {g.dist && g.dist.top_ranges.flatMap(([r1, r2], i) => ticks(r1, r2, g.dist.spacing, 20).map((xm, k) => <circle key={`dt${i}-${k}`} cx={X(xm)} cy={yT + 4} r="1.8" fill={RED} />))}
       {/* bars */}
       {bots.map((b) => {
@@ -293,6 +294,7 @@ function Column({ g }) {
     // bars: storey height + lap into the next storey; offset inward a little on alternate storeys to show the lap
     const off = (k % 2 ? 4 : 0);
     const top = base + H + l.lap_mm;
+    if (l.bob_mm) [xl + 5 + off, xl + w - 5 - off].forEach((xx, j) => els.push(<line key={`h${k}${j}`} x1={xx} y1={Y(total) + 3 + j * 3} x2={xx + (j ? -1 : 1) * Math.min(l.bob_mm * sxc, w / 2)} y2={Y(total) + 3 + j * 3} {...bar} />));
     [xl + 5 + off, xl + w - 5 - off].forEach((xx, j) => els.push(<line key={`b${k}${j}`} x1={xx} y1={Y(base)} x2={xx} y2={Y(Math.min(top, total))} {...bar} />));
     // links: reduced zones at the bottom and top, normal between
     const zs = [[base, base + l.z_bot, l.s_red], [base + l.z_bot, base + H - l.z_top, l.s], [base + H - l.z_top, base + H, l.s_red]];
@@ -300,7 +302,7 @@ function Column({ g }) {
       els.push(<line key={`l${k}${z}${i}`} x1={xl + 2} y1={Y(m)} x2={xl + w - 2} y2={Y(m)} stroke={RED} strokeWidth="0.8" opacity="0.8" />)
     )));
     const ym = Y(base + H / 2);
-    els.push(<text key={`t${k}`} x={x0 + colW + 40} y={ym - 10} {...txt} fontWeight="700">{l.level}</text>);
+    els.push(<text key={`t${k}`} x={x0 + colW + 40} y={ym - 10} {...txt} fontWeight="700">{String(l.level).replace(/_/g, " ")}</text>);
     els.push(<text key={`m${k}`} x={x0 + colW + 40} y={ym + 3} {...txt}>{l.main_callout} (main)</text>);
     els.push(<text key={`k${k}`} x={x0 + colW + 40} y={ym + 16} {...small}>{l.link_callout} (links, normal/reduced)</text>);
     if (l.lap_mm) els.push(<text key={`p${k}`} x={x0 - 34} y={Y(base + H + l.lap_mm / 2) + 3} textAnchor="end" {...small}>lap {l.lap_mm}</text>);
@@ -318,7 +320,7 @@ function Column({ g }) {
     <svg viewBox={`0 0 ${sx0 + L0.b * s2 + 120} ${Math.max(y0 + total * sy + 30, sy0 + L0.h * s2 + 60)}`} className={`w-full ${WRAP}`} role="img" aria-label="Column elevation and section">
       <text x={x0} y={14} {...txt} fontWeight="700">ELEVATION</text>
       {els}
-      <text x={sx0} y={sy0 - 12} {...txt} fontWeight="700">SECTION ({L0.level})</text>
+      <text x={sx0} y={sy0 - 12} {...txt} fontWeight="700">SECTION ({String(L0.level).replace(/_/g, " ")})</text>
       <rect x={sx0} y={sy0} width={L0.b * s2} height={L0.h * s2} {...outline} />
       <rect x={sx0 + L0.cover * s2} y={sy0 + L0.cover * s2} width={(L0.b - 2 * L0.cover) * s2} height={(L0.h - 2 * L0.cover) * s2} rx="4" fill="none" stroke={RED} strokeWidth="1.6" />
       {L0.cross_ties ? facePts(L0.n_h_face, L0.h).slice(1, -1).map((y, i) => (

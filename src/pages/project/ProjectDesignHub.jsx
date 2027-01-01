@@ -13,7 +13,7 @@ import useStoreRefresh from '../../utils/useStoreRefresh'
 import { syncOrgs } from '../../utils/orgStore'
 import { syncProjects } from '../../utils/projectStore'
 import { ALL_WS } from '../../utils/projects'
-import { can, roleLabel } from '../../utils/orgRbac'
+import { projectEditable, roleLabel } from '../../utils/orgRbac'
 import { Panel, Btn, Th, Empty, RoleBadge, SectionHeading, CARD_CLASS } from '../org/orgUi'
 import { fmtTs, accountFor } from '../org/orgFormat'
 import { ChatBubble } from '../../components/chat/ProjectChat'
@@ -42,7 +42,7 @@ export default function ProjectDesignHub() {
   // role read from the organisation store, like the project list above (state can lag behind storage)
   // an external collaborator has no organisation role: their project role (Editor / Viewer) and the API's answer count
   const role = project?.external ? project.project_role : project?.workspace_id ? roleIn(project.workspace_id, user) : 'owner'
-  const mayDesign = project?.external ? !!project.can_edit : (!project?.workspace_id || can(role, 'project.edit'))
+  const mayDesign = projectEditable(project, role, user?.id)
   const detailsPath = `/workspace/${workspaceId}/projects/${projectId}`
 
   useEffect(() => {
@@ -177,7 +177,7 @@ export default function ProjectDesignHub() {
       <ChatBubble project={project} user={user} designs={designs}
         members={project.workspace_id
           ? chatPeople(getMembers(project.workspace_id).filter((m) => m.status === 'active' && m.user_id)
-            .map((m) => { const a = accountFor(m); return { id: m.user_id, name: a?.name || m.name, email: m.email, avatar: a?.avatar } }), collab.data, user)
+            .map((m) => { const a = accountFor(m); return { id: m.user_id, name: a?.name || m.name, email: m.email, avatar: a?.avatar, server_user_id: m.server_user_id } }), collab.data, user)
           : [{ id: user.id, name: user.name || user.email, email: user.email, avatar: user.avatar }]} />
     </div>
   )

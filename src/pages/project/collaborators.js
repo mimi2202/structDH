@@ -29,9 +29,12 @@ export function useCollaborators(project) {
 }
 
 // people who can be @mentioned in the project chat: the organisation's members
-// (from the browser copy, when this user is one) + the API's team + collaborators
+// (from the browser copy, when this user is one) + the API's team + collaborators.
+// With the API's answer, organisation members who cannot see the project (Editors
+// and Members not assigned to it) are left out.
 export function chatPeople(base, data, user) {
-  const out = [...base]
+  const sees = data?.team ? new Set([...data.team, ...(data.collaborators || [])].map((p) => String(p.user_id))) : null
+  const out = base.filter((m) => !sees || !m.server_user_id || sees.has(String(m.server_user_id)))
   const seen = new Set(out.map((m) => String(m.id)))
   const add = (p) => {
     const id = p.is_you ? user.id : `user_srv_${p.user_id}`

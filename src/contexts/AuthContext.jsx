@@ -34,7 +34,7 @@ const saveSession = (u, remember) => {
 // username). The rest of the profile the server has no field for is one
 // account-wide preference, so it follows the account to every browser.
 const PROFILE_PREF = 'acct:profile';
-const EXTRAS = ['profession', 'job_title', 'qualifications', 'company', 'phone', 'location', 'state', 'bio', 'avatar', 'tour_done_at'];
+const EXTRAS = ['profession', 'job_title', 'qualifications', 'company', 'phone', 'location', 'state', 'bio', 'avatar', 'tour_done_at', 'codesigner_tour_done_at'];
 const pickExtras = (o) => Object.fromEntries(EXTRAS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 const splitName = (name) => {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);

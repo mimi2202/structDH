@@ -23,7 +23,7 @@ const HOG = DIAGRAM.hogging;   // negative / hogging (shared colours, components
 const SAG = DIAGRAM.sagging;   // positive / sagging
 const SHR = DIAGRAM.shear;
 
-const TABS = ["Overview", "Flexural Design", "Shear Design", "Deflection", "Detailing & Schedule"];
+const TABS = ["Overview", "Flexural Design", "Shear Design", "Deflection", "Detailing"];
 
 // what each tab holds, for the cover page of its PDF
 const TAB_NOTES = {
@@ -31,7 +31,7 @@ const TAB_NOTES = {
   "Flexural Design": "the bending design in full: K, lever arm, tension and minimum steel, bars provided (EC2 6.1).",
   "Shear Design": "the shear design in full: resistance without links, links where needed (EC2 6.2).",
   "Deflection": "the span/depth deflection check for every span (EC2 7.4.2).",
-  "Detailing & Schedule": "the reinforcement drawing, bar marks and callouts, anchorage at simple supports and the bending / quantity schedule.",
+  "Detailing": "the reinforcement drawing, detailing checks (EC2 8 and 9), anchorage and laps, bends, typical details, spacers and tying, site notes and the bar schedule.",
 };
 
 export default function ContinuousBeamResults() {
@@ -250,14 +250,14 @@ export default function ContinuousBeamResults() {
           { title: "Flexural Design", node: <FlexuralTab data={data} /> },
           { title: "Shear Design", node: <ShearTab data={data} /> },
           { title: "Deflection", node: <DeflectionTab data={data} /> },
-          ...(data.detailing ? [{ title: "Detailing & Schedule", node: <DetailingSchedule det={data.detailing} report={report} drawing={<MemberDetailDrawing det={data.detailing} />} /> }] : []),
+          ...(data.detailing ? [{ title: "Detailing", node: <DetailingSchedule det={data.detailing} report={report} drawing={<MemberDetailDrawing det={data.detailing} />} /> }] : []),
         ]} />
       )}
 
       {tab === "Flexural Design" && <FlexuralTab data={data} />}
       {tab === "Shear Design" && <ShearTab data={data} />}
       {tab === "Deflection" && <DeflectionTab data={data} />}
-      {tab === "Detailing & Schedule" && <DetailingSchedule det={data.detailing} report={report} drawing={data.detailing && <MemberDetailDrawing det={data.detailing} />} />}
+      {tab === "Detailing" && <DetailingSchedule det={data.detailing} report={report} drawing={data.detailing && <MemberDetailDrawing det={data.detailing} />} />}
 
       <div className="cb-no-print mt-6 flex items-center justify-between border-t border-[#e2e8f0] dark:border-[#334155] pt-4">
         <button onClick={() => guardNavigation(() => navigate("/continuous-beam"))} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium ${SUB} hover:bg-[#f1f5f9] dark:hover:bg-[#1f2937]`}><FiArrowLeft size={15} /> Back to Input</button>

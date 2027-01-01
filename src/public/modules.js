@@ -90,7 +90,7 @@ export const MODULES = [
       "Design load (EN 1990 Eq. 6.10) with the load combination shown.",
       "Moment and shear, required and provided steel, distribution steel.",
       "Span / effective depth deflection check.",
-      "Plan drawing and bar schedule (not for cantilevers), and the calculation report as a PDF.",
+      "Reinforcement drawing and bar schedule, and the calculation report as a PDF.",
     ],
     related: ["two-way-slab-design-calculator", "continuous-slab-design-calculator", "eurocode-2-beam-design-calculator"],
   },

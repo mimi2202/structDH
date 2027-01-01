@@ -20,11 +20,12 @@ import { ALL_WS, PERSONAL_WS, isPersonal } from '../../utils/projects'
 import { listForProject, assignToProject, deleteDesign, openDesign, preloadStates, ELEMENTS } from '../../utils/savedDesigns'
 import useStoreRefresh from '../../utils/useStoreRefresh'
 import { getMembers } from '../../utils/orgStore'
-import { can, PERMISSIONS, ROLE_ORDER } from '../../utils/orgRbac'
+import { can, PERMISSIONS, ROLE_ORDER, projectEditable } from '../../utils/orgRbac'
 import { projectHubPath } from '../../utils/designMode'
 import { Panel, Btn, Field, TextInput, TextArea, Notice, Modal, Th, Empty, RoleBadge, ConfirmLabel } from '../org/orgUi'
 import { fmtDate, fmtTs, accountFor } from '../org/orgFormat'
 import CollaboratorsPanel from './CollaboratorsPanel'
+import ProjectPeoplePanel from './ProjectPeoplePanel'
 import { useCollaborators, chatPeople } from './collaborators'
 
 const BLUEPRINT = {
@@ -80,7 +81,7 @@ export default function ProjectPage() {
   const role = project?.workspace_id ? workspaces.find((w) => w.id === project.workspace_id)?.userRole : null
   const owns = project && (!project.owner_id || project.owner_id === user?.id)
   // external collaborators: their project role, as the API answers it
-  const mayEdit = project && (project.external ? !!project.can_edit : project.workspace_id ? can(role, 'project.edit') : owns)
+  const mayEdit = projectEditable(project, role, user?.id)
   // server projects carry the API's answer; browser-only ones: its owner, or the organisation's Owner
   const mayDelete = project && (project.server_id ? !!project.can_delete : (owns || (!!project.workspace_id && can(role, 'project.delete'))))
   const mayMove = project && (project.server_id ? !!project.can_move : owns)
@@ -108,7 +109,7 @@ export default function ProjectPage() {
   // people who can be @mentioned in the project's chat
   const chatMembers = project.workspace_id
     ? chatPeople(getMembers(project.workspace_id).filter((m) => m.status === 'active' && m.user_id)
-      .map((m) => { const a = accountFor(m); return { id: m.user_id, name: a?.name || m.name, email: m.email, avatar: a?.avatar } }), collab.data, user)
+      .map((m) => { const a = accountFor(m); return { id: m.user_id, name: a?.name || m.name, email: m.email, avatar: a?.avatar, server_user_id: m.server_user_id } }), collab.data, user)
     : [{ id: user.id, name: user.name || user.email, email: user.email, avatar: user.avatar }]
   const discussDesign = (d) => setParams({ tab: 'discussion', design: `${d.element}:${d.id}` }, { replace: true })
   const designParam = params.get('design')
@@ -360,6 +361,15 @@ function Team({ project, user, collab }) {
             ))}
           </ul>
         </Panel>
+        <CollaboratorsPanel project={project} user={user} collab={collab} />
+      </div>
+    )
+  }
+  if (project.server_id) {
+    // organisation project on the server: Owner / Admins see it, Editors and Members only when assigned
+    return (
+      <div className="space-y-4">
+        <ProjectPeoplePanel project={project} collab={collab} />
         <CollaboratorsPanel project={project} user={user} collab={collab} />
       </div>
     )

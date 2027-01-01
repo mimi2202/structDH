@@ -56,6 +56,12 @@ export function designContext(saved, elementLabel) {
   ].join('\n');
 }
 
+// Files attached to a message (limits of the API's apps/co_designer/attachments.py)
+export const MAX_FILES = 4;
+export const MAX_FILE_MB = 15;
+export const FILE_ACCEPT = '.png,.jpg,.jpeg,.webp,.pdf,.docx,image/png,image/jpeg,image/webp,application/pdf';
+export const FILE_ONLY_PROMPT = 'Read the attached file and tell me what it shows.';
+
 export const EXAMPLES = {
   question: [
     'How does EC2 6.4 check punching shear at an internal column?',

@@ -8,6 +8,7 @@ from models.foundation_schemas import (
     PunchingOut, UtilisationOut, MaterialsOut,
 )
 from engine.pad_foundation_engine import PadFoundationInput, design_pad_foundation, size_pad_foundation
+from engine import detailing_rules as dr
 from engine import foundation_detailing as fd
 from engine import spacing_rules
 
@@ -963,7 +964,7 @@ def _merge_identical_mats(rows):
     return [a, b], [a["callout"], b["callout"]]
 
 
-def _starters(request, h, mat_phi, n_cols, rows):
+def _starters(request, h, mat_phi, mat_spacing, n_cols, rows):
     if not request.starter_bar_count:
         return None
     phi = request.starter_bar_dia_mm
@@ -972,10 +973,11 @@ def _starters(request, h, mat_phi, n_cols, rows):
                                       else request.soil_depth_above_mm, request.starter_projection_mm,
                                       request.gamma_c, request.gamma_s)
     mark = f"{len(rows) + 1:02d}"
+    foot = fd.starter_foot(phi, mat_spacing)
     rows.append(fd.starter_row(mark, phi, request.starter_bar_count, n_cols, request.n_members,
-                               h, request.cover_mm, mat_phi, proj))
+                               h, request.cover_mm, mat_phi, proj, foot))
     return {"phi_mm": phi, "per_column": request.starter_bar_count, "columns": n_cols,
-            "projection_mm": round(proj), "lap_mm": round(lap),
+            "projection_mm": round(proj), "lap_mm": round(lap), "foot_mm": round(foot),
             "projection_from": "entered" if request.starter_projection_mm else
             ("pedestal height + lap l0" if request.pedestal_height_mm > 0 else "soil depth + lap l0")}
 
@@ -1000,6 +1002,7 @@ def _links(request, starters, n_cols, rows):
     rows.append(row)
     return {"phi_mm": request.link_dia_mm, "per_column": n, "columns": n_cols, "spacing_mm": s,
             "a_mm": round(a), "b_mm": round(b), "stub_mm": round(stub), "column_cover_mm": cc,
+            "in_footing": fd.LINKS_IN_FOOTING, "hook_mm": round(row["dims_mm"]["C"]),
             "mark": mark, "callout": row["callout"]}
 
 
@@ -1027,9 +1030,9 @@ def _pad_detailing(request: PadFoundationRequest, res) -> dict:
     rows, callouts = _merge_identical_mats(mats)
     # the two bottom layers as drawn (the schedule may merge them into one mark)
     layers = [{"key": k, "mark": callouts[i].split("-")[2], "callout": callouts[i], "n_bars": m["n_bars"],
-               "spacing_mm": m["spacing_mm"], "phi_mm": phi, "leg_mm": m["dims_mm"]["A"], "straight_mm": m["dims_mm"]["B"]}
+               "spacing_mm": m["spacing_mm"], "phi_mm": phi, "leg_mm": m["leg_mm"], "straight_mm": m["straight_mm"]}
               for i, (k, m) in enumerate(zip(("bottom_L", "bottom_B"), mats))]
-    starters = _starters(d, h, phi, 1, rows)
+    starters = _starters(d, h, phi, max(res.flex_x.spacing_mm, res.flex_y.spacing_mm), 1, rows)
     if starters:
         starters["mark"] = rows[-1]["mark"]
     links = _links(d, starters, 1, rows)
@@ -1042,10 +1045,12 @@ def _pad_detailing(request: PadFoundationRequest, res) -> dict:
                             "cx_mm": d.column_x_mm,
                             "cy_mm": d.column_x_mm if d.column_shape == "circular" else d.column_y_mm,
                             "shape": d.column_shape}]}
-    return {"element": "pad", "anchorage": anch, "callouts": callouts, "starters": starters,
-            "links": links, "layers": layers, "drawing": drawing,
-            "schedule": rows, "summary": fd.summarise(rows),
-            "status": "OK" if all(a["status"] == "OK" for a in anch) else "NOT OK"}
+    det = {"element": "pad", "anchorage": anch, "callouts": callouts, "starters": starters,
+           "links": links, "layers": layers, "drawing": drawing,
+           "schedule": rows, "summary": fd.summarise(rows),
+           "status": "OK" if all(a["status"] == "OK" for a in anch) else "NOT OK"}
+    return dr.attach(det, fck=d.concrete_grade_fck, fyk=d.steel_grade_fyk, gamma_c=d.gamma_c, gamma_s=d.gamma_s, h=h, cover=c,
+                     mats=[{"name": "along L", "phi": phi, "s": res.flex_x.spacing_mm}, {"name": "along B", "phi": phi, "s": res.flex_y.spacing_mm}])
 
 
 def _combined_detailing(request: CombinedFootingRequest, res) -> dict:
@@ -1066,23 +1071,24 @@ def _combined_detailing(request: CombinedFootingRequest, res) -> dict:
                           As_prov=res.trans_flex.As_provided, d_eff=res.d_trans_mm,
                           a_mm=res.projection_y_m * 1000, col_b_mm=fy, **common),
     ]
+    top_leg = fd.top_mat_leg(phi, h, c)
     rows = [
         fd.mat_row("01", phi, res.long_flex.spacing_mm, L, B, c, anch[0]["leg_mm"], d.n_members,
                    "bottom, longitudinal (sagging)"),
-        fd.mat_row("02", phi, res.long_top_flex.spacing_mm, L, B, c, fd.LEG_MIN_MM, d.n_members,
+        fd.mat_row("02", phi, res.long_top_flex.spacing_mm, L, B, c, top_leg, d.n_members,
                    "top, longitudinal (hogging), legs down"),
         fd.mat_row("03", phi, res.trans_flex.spacing_mm, B, L, c, anch[1]["leg_mm"], d.n_members,
                    "bottom, transverse"),
         # book 8.5.4 / 10.2 (mark 07): top mat in both directions; the top
         # transverse bars are distribution steel at the transverse spacing
-        fd.mat_row("04", phi, res.trans_flex.spacing_mm, B, L, c, fd.LEG_MIN_MM, d.n_members,
+        fd.mat_row("04", phi, res.trans_flex.spacing_mm, B, L, c, top_leg, d.n_members,
                    "top, transverse (distribution), legs down"),
     ]
     callouts = [r["callout"] for r in rows]
     layers = [{"key": k, "mark": m["mark"], "callout": m["callout"], "n_bars": m["n_bars"],
-               "spacing_mm": m["spacing_mm"], "phi_mm": phi, "leg_mm": m["dims_mm"]["A"], "straight_mm": m["dims_mm"]["B"]}
+               "spacing_mm": m["spacing_mm"], "phi_mm": phi, "leg_mm": m["leg_mm"], "straight_mm": m["straight_mm"]}
               for k, m in zip(("bottom_L", "top_L", "bottom_B", "top_B"), rows)]
-    starters = _starters(d, h, phi, 2, rows)
+    starters = _starters(d, h, phi, max(res.long_flex.spacing_mm, res.trans_flex.spacing_mm), 2, rows)
     if starters:
         starters["mark"] = rows[-1]["mark"]
     links = _links(d, starters, 2, rows)
@@ -1091,10 +1097,14 @@ def _combined_detailing(request: CombinedFootingRequest, res) -> dict:
                "pedestal": {"h_mm": d.pedestal_height_mm, "x_mm": d.pedestal_x_mm, "y_mm": d.pedestal_y_mm} if ped else None,
                "columns": [{"x_mm": x * 1000, "y_mm": B / 2, "cx_mm": d.column_x_mm, "cy_mm": d.column_y_mm,
                             "shape": "rectangular"} for x in (res.x1_m, res.x2_m)]}
-    return {"element": "combined", "anchorage": anch, "callouts": callouts, "starters": starters,
-            "links": links, "layers": layers, "drawing": drawing,
-            "schedule": rows, "summary": fd.summarise(rows),
-            "status": "OK" if all(a["status"] == "OK" for a in anch) else "NOT OK"}
+    det = {"element": "combined", "anchorage": anch, "callouts": callouts, "starters": starters,
+           "links": links, "layers": layers, "drawing": drawing,
+           "schedule": rows, "summary": fd.summarise(rows),
+           "status": "OK" if all(a["status"] == "OK" for a in anch) else "NOT OK"}
+    return dr.attach(det, fck=d.concrete_grade_fck, fyk=d.steel_grade_fyk, gamma_c=d.gamma_c, gamma_s=d.gamma_s, h=h, cover=c,
+                     mats=[{"name": "longitudinal bottom", "phi": phi, "s": res.long_flex.spacing_mm},
+                           {"name": "longitudinal top", "phi": phi, "s": res.long_top_flex.spacing_mm, "top": True},
+                           {"name": "transverse", "phi": phi, "s": res.trans_flex.spacing_mm}])
 
 
 def _summary_detailing_row(report: list, det: dict) -> None:
@@ -1121,8 +1131,8 @@ def _detailing_section(num: str, request, det: dict) -> dict:
               f"l_b,min = {a['lb_min_mm']:.0f} mm; straight l_bd = {a['lbd_straight_mm']:.0f} mm vs x - cover = "
               f"{a['available_straight_mm']:.0f} mm", "straight bar enough" if a["straight_ok"] else "bend needed"),
             R("Bent bar (EC2 8.4.4, Table 8.2)", f"alpha1 = {a['alpha1']:.2f}, alpha2 = {a['alpha2']:.3f} (c_d = {a['cd_mm']:.0f} mm); "
-              f"l_bd = {a['lbd_bent_mm']:.0f} mm; leg = max(150, l_bd - (x - c)) <= h - 2c = {a['leg_max_mm']:.0f}",
-              f"leg {a['leg_mm']:.0f} mm {a['status']}"),
+              f"l_bd = {a['lbd_bent_mm']:.0f} mm; leg = max(150, r + 6 phi, l_bd - (x - c)) <= h - 2c = {a['leg_max_mm']:.0f}",
+              (f"leg {a['leg_mm']:.0f} mm {a['status']}" if a["leg_mm"] else "no leg: the straight bar anchors")),
             R("Full-strength anchorage (info)", "l_bd at sigma_sd = f_yd, bent bar (EC2 8.4.4 Eq. 8.4)",
               f"{a['lbd_full_mm']:.0f} mm = {a['lbd_full_phi']:.2f} phi"),
         ]
@@ -1130,14 +1140,14 @@ def _detailing_section(num: str, request, det: dict) -> dict:
     if st:
         rows.append(R("Starter bars (EC2 8.7)", f"{st['per_column']} Y{st['phi_mm']:.0f} per column x {st['columns']}; "
                       f"lap l0 = 1.5 l_b,rqd >= max(15 phi, 200) = {st['lap_mm']} mm (EC2 8.7.3 Eq. 8.10, 8.11, alpha6 = 1.5); projection above "
-                      f"footing = {st['projection_mm']} mm ({st['projection_from']}); foot 300 mm on the bottom mat",
+                      f"footing = {st['projection_mm']} mm ({st['projection_from']}); foot {st['foot_mm']} mm on the bottom mat (>= 300 and two mat spacings)",
                       "scheduled"))
     lk = det.get("links")
     if lk:
         rows.append(R("Links to starters (EC2 9.5.3)", f"column stub = projection - lap = {lk['stub_mm']} mm; spacing = min(200, 20 phi, "
                       f"least column dimension, 400) = {lk['spacing_mm']:.0f} mm; number = max(floor(stub/s) + 1, 2) = {lk['per_column']} "
-                      f"per column x {lk['columns']}; sides = column - 2 x {lk['column_cover_mm']:.0f} cover = {lk['a_mm']} x {lk['b_mm']} mm; "
-                      "cut length = 2(A + B) + 2 x 50 hooks", lk["callout"]))
+                      f"per column x {lk['columns']}, plus {lk['in_footing']} in the footing depth to hold the starters; sides = column - 2 x {lk['column_cover_mm']:.0f} cover = {lk['a_mm']} x {lk['b_mm']} mm; "
+                      f"cut length = 2(A + B) + 2 hooks of max(5 phi, 50) = {lk['hook_mm']} mm", lk["callout"]))
     elif st:
         rows.append(R("Links to starters", "circular column, or the column cover leaves no link: links are left to the column design",
                       "not scheduled"))
@@ -1153,4 +1163,5 @@ def _detailing_section(num: str, request, det: dict) -> dict:
         rows.append(R(f"Total {e['type_size']}", f"{e['total_length_m']:.2f} m x {e['unit_mass_kg_m']:.3f} kg/m",
                       f"{e['mass_kg']:.2f} kg ({e['tonnes']:.4f} t), {e['pieces_12m']} pcs of 12 m"))
     rows.append(R("Total reinforcement", "all marks", f"{det['summary']['total_mass_kg']:.2f} kg"))
+    rows += dr.report_rows(det)
     return {"section": f"{num}. Detailing and Bar Bending Schedule", "rows": rows}

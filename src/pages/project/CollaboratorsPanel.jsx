@@ -34,7 +34,7 @@ export default function CollaboratorsPanel({ project, user, collab, index = '02'
   }
 
   const manage = !!data?.can_manage
-  const rows = data?.collaborators || []
+  const rows = (data?.collaborators || []).filter((c) => !c.in_organisation)   // organisation members: ProjectPeoplePanel
   const invites = data?.invites || []
 
   const run = async (key, call, ok) => {

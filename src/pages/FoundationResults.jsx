@@ -7,7 +7,7 @@ import ReportSections from "../components/ReportSections";
 import FullDocument from "../components/results/FullDocument";
 import DesignTopBar from "../components/results/DesignTopBar";
 import FootingDetailDrawing from "../components/results/FootingDetailDrawing";
-import BarShape from "../components/results/BarShape";
+import DetailingSchedule from "../components/results/DetailingSchedule";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FiArrowLeft, FiCheckCircle, FiXCircle, FiFileText, FiX, FiAlertTriangle, FiDownload } from "react-icons/fi";
 import Plot from "react-plotly.js";
@@ -20,13 +20,13 @@ const ACCENT = "#0A2F44", ACCENT_D = "#66a4c2";
 
 // Overview, then one tab per check in depth. "Download PDF" prints the tab
 // on screen, behind a cover page.
-const PAD_TABS = ["Overview", "Bearing", "Flexural Design", "Shear & Punching", "Detailing & Schedule"];
+const PAD_TABS = ["Overview", "Bearing", "Flexural Design", "Shear & Punching", "Detailing"];
 const TAB_NOTES = {
   "Overview": "the complete design document: summary, bearing, flexural design, shear and punching, detailing and bar schedule in full, and the full calculation report, numbered.",
   "Bearing": "soil pressure under the footing from the service loads plus self-weight, checked against the allowable bearing pressure, with eccentricity and uplift.",
   "Flexural Design": "design moments at the column face and the bottom reinforcement in each direction.",
   "Shear & Punching": "one-way shear at d from the column face and punching shear around the column (EC2 6.2 and 6.4).",
-  "Detailing & Schedule": "anchorage of the bottom bars at the footing edge (EC2 9.8.2.2), bar callouts and the reinforcement bending/quantity schedule.",
+  "Detailing": "the reinforcement drawing, detailing checks (EC2 8 and 9), anchorage and laps, bends, typical details, spacers and tying, site notes and the bar schedule.",
 };
 
 function footingCover(r, meta, tab, element, facts) {
@@ -245,7 +245,7 @@ export default function FoundationResults() {
             { title: "Bearing", node: bearingNode },
             { title: "Flexural Design", node: flexuralNode },
             { title: "Shear & Punching", node: shearNode },
-            { title: "Detailing & Schedule", node: r.detailing ? <DetailingTab det={r.detailing} report={r.report} /> : null },
+            { title: "Detailing", node: r.detailing ? <DetailingTab det={r.detailing} report={r.report} /> : null },
           ]} />
         )}
 
@@ -255,7 +255,7 @@ export default function FoundationResults() {
 
         {tab === "Shear & Punching" && shearNode}
 
-        {tab === "Detailing & Schedule" && <DetailingTab det={r.detailing} report={r.report} />}
+        {tab === "Detailing" && <DetailingTab det={r.detailing} report={r.report} />}
 
         <p className={`text-xs ${SUB} text-center pt-2`}>
           Computed per EN 1992-1-1 (§6.2, §6.4, §9.8) & EN 1997-1. Bearing on service loads + footing self-weight + soil above; bending, shear and punching on ULS loads. Validate against a trusted tool before real design.
@@ -498,7 +498,7 @@ function CombinedFootingResults({ r, meta, navigate, sheetRef, showReport, setSh
             { title: "Bearing", node: bearingNode },
             { title: "Flexural Design", node: flexuralNode },
             { title: "Shear & Punching", node: shearNode },
-            { title: "Detailing & Schedule", node: r.detailing ? <DetailingTab det={r.detailing} report={r.report} /> : null },
+            { title: "Detailing", node: r.detailing ? <DetailingTab det={r.detailing} report={r.report} /> : null },
           ]} />
         )}
 
@@ -508,7 +508,7 @@ function CombinedFootingResults({ r, meta, navigate, sheetRef, showReport, setSh
 
         {tab === "Shear & Punching" && shearNode}
 
-        {tab === "Detailing & Schedule" && <DetailingTab det={r.detailing} report={r.report} />}
+        {tab === "Detailing" && <DetailingTab det={r.detailing} report={r.report} />}
 
         <p className={`text-xs ${SUB} text-center pt-2`}>
           Computed per EN 1992-1-1 (§6.2, §6.4, §9.8) & EN 1997-1. Bearing on {r.sls_from_uls ? "ULS-derived loads (no service loads entered; see report)" : "SLS loads"} plus footing self-weight and soil above; structural design on ULS loads. Validate against a trusted tool before real design.
@@ -660,17 +660,16 @@ function Chip({ label, pct, ok }) {
 /* ---------- detailing & bar schedule (Structville 9.10, 10.2) ---------- */
 
 function DetailingTab({ det, report }) {
-  if (!det) return <Panel title="Detailing & Schedule"><p className={`text-sm ${SUB}`}>Run the design again to get the detailing and bar schedule.</p></Panel>;
-  const dias = det.summary.by_diameter.map((e) => e.type_size);
+  if (!det) return <DetailingSchedule />;
   return (
-    <>
+    <DetailingSchedule det={det} report={report} drawing={<FootingDetailDrawing det={det} />}>
       <Panel title="Anchorage of Bottom Bars at the Footing Edge (EC2 9.8.2.2)">
         <Table
           head={["Bars", "x = h/2", "F_s", "σs", "l_bd straight", "x − cover", "Bent: α1 / α2", "Leg", "Status"]}
           rows={det.anchorage.map((a) => [
             a.label, `${a.x_mm} mm`, `${a.Fs_kN_m.toFixed(1)} kN/m`, `${a.sigma_s_MPa.toFixed(0)} MPa`,
             `${a.lbd_straight_mm.toFixed(0)} mm`, `${a.available_straight_mm.toFixed(0)} mm`,
-            `${a.alpha1.toFixed(2)} / ${a.alpha2.toFixed(3)}`, `${a.leg_mm} mm`,
+            `${a.alpha1.toFixed(2)} / ${a.alpha2.toFixed(3)}`, a.leg_mm ? `${a.leg_mm} mm` : "none (straight)",
             <Badge key={a.label} ok={a.status === "OK"}>{a.status}</Badge>,
           ])}
         />
@@ -680,52 +679,20 @@ function DetailingTab({ det, report }) {
         </p>
       </Panel>
 
-      <Panel title="Reinforcement Drawing">
-        <FootingDetailDrawing det={det} />
-      </Panel>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Panel title="Bar Callouts (Drawing)">
-          {det.callouts.map((c, i) => <KV key={i} label={det.element === "pad" ? (i === 0 ? "Along L" : "Along B") : ["Bottom, longitudinal", "Top, longitudinal", "Bottom, transverse", "Top, transverse"][i]} value={c} strong />)}
-          {det.starters && <KV label="Starter bars" value={`${det.starters.per_column * det.starters.columns}-Y${det.starters.phi_mm}-${det.starters.mark || ""}`} strong />}
-          {det.links && <KV label="Links to starters (per column)" value={det.links.callout} strong />}
-          <p className={`mt-2 text-xs ${SUB}`}>number - size - bar mark - spacing (mm).</p>
-        </Panel>
         <Panel title="Starter Bars">
           {det.starters ? (
             <>
               <KV label="Bars" value={`${det.starters.per_column} Y${det.starters.phi_mm} per column × ${det.starters.columns}`} />
               <KV label="Lap length l0 (EC2 8.7.3)" value={`${det.starters.lap_mm} mm`} />
               <KV label="Projection above footing" value={`${det.starters.projection_mm} mm (${det.starters.projection_from})`} />
-              <KV label="Foot on bottom mat" value="300 mm" />
+              <KV label="Foot on bottom mat" value={`${det.starters.foot_mm ?? 300} mm`} />
               {det.links
-                ? <KV label="Links over the column stub" value={`${det.links.per_column} Y${det.links.phi_mm} @ ${det.links.spacing_mm} per column, ${det.links.a_mm} × ${det.links.b_mm} mm (stub ${det.links.stub_mm} mm)`} />
+                ? <KV label="Links over the column stub" value={`${det.links.per_column} Y${det.links.phi_mm} @ ${det.links.spacing_mm} per column, ${det.links.a_mm} × ${det.links.b_mm} mm (stub ${det.links.stub_mm} mm)${det.links.in_footing ? `, plus ${det.links.in_footing} in the footing` : ""}`} />
                 : <KV label="Links over the column stub" value="not scheduled (circular column): see the column design" />}
             </>
           ) : <p className={`text-sm ${SUB}`}>No starter bars scheduled (count set to 0).</p>}
         </Panel>
-      </div>
-
-      <Panel title="Reinforcement Bending / Quantity Schedule">
-        <Table
-          head={["S/No", "Mark", "Location", "Size", "No.", "Members", "Shape (mm)", "Code", "Length (m)", "Total (m)", ...dias.map((d) => `${d} (kg)`)]}
-          rows={[
-            ...det.schedule.map((b, i) => [
-              i + 1, b.mark, <span key="loc" className="inline-block w-28 whitespace-normal font-sans text-xs leading-snug">{b.description}</span>, b.type_size, b.n_bars, b.n_members, <BarShape key={b.mark} code={b.shape_code} dims={b.dims_mm} />,
-              b.shape_code, b.length_m.toFixed(3), b.total_length_m.toFixed(2),
-              ...dias.map((d) => (d === b.type_size ? b.mass_kg.toFixed(2) : "")),
-            ]),
-            ["", "", "", "", "", "", "", "", "", "TOTAL (kg)", ...det.summary.by_diameter.map((e) => e.mass_kg.toFixed(2))],
-            ["", "", "", "", "", "", "", "", "", "TOTAL (tonnes)", ...det.summary.by_diameter.map((e) => e.tonnes.toFixed(4))],
-            ["", "", "", "", "", "", "", "", "", "Pieces (12 m)", ...det.summary.by_diameter.map((e) => `${e.pieces_12m} pcs`)],
-          ]}
-        />
-        <p className={`mt-2 text-xs ${SUB}`}>
-          Cut length = sum of the shape dimensions (BS 8666 bend deductions not applied). Mass per metre 0.395 / 0.616 / 0.888 / 1.579 / 2.466 kg/m for Y8 / Y10 / Y12 / Y16 / Y20. Total {det.summary.total_mass_kg} kg.
-        </p>
-      </Panel>
-      <ReportSections report={report} match={/Detailing/i} heading="Detailing and bar schedule — calculation" />
-    </>
+    </DetailingSchedule>
   );
 }
 
