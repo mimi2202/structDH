@@ -41,8 +41,10 @@ from typing import Optional
 import math
 
 try:
+    from engine import spacing_rules
     from engine.spacing_rules import s_min as _s_min   # EC2 8.2(2) clear gap
 except ImportError:
+    import spacing_rules
     from spacing_rules import s_min as _s_min
 
 GAMMA_C = 25.0          # kN/m3, book 5.4.1
@@ -192,12 +194,13 @@ def flexure(M_kNm, d_mm, fck, fyk):
     return {"K": K, "z_mm": z, "z_capped": z >= 0.95 * d_mm - 1e-9, "As_req": As, "status": "OK"}
 
 
-def provide(phi, need, s_max, spacing=None):
+def provide(phi, need, s_max, spacing=None, other=None):
     """Bars at the given spacing, or the widest standard spacing <= s_max
-    that gives at least `need` mm2/m."""
+    that gives at least `need` mm2/m; never wider than `other`, the designer's
+    spacing in the other face."""
     if spacing:
         return spacing, bar_area(phi, spacing)
-    for s in SPACINGS:
+    for s in sorted(spacing_rules.capped(SPACINGS, other), reverse=True):
         if s <= s_max and bar_area(phi, s) >= need:
             return s, bar_area(phi, s)
     s = SPACINGS[-1]
@@ -252,7 +255,7 @@ def design_staircase(d: StaircaseInput) -> dict:
     Asmin_b = as_min(d.fck, d.fyk, d_bot)
     s_max_main = min(2 * h, 250)          # EC2 9.3.1.1(3), areas of maximum moment
     need_b = max(fb["As_req"] or 0.0, Asmin_b)
-    s_b, Asp_b = provide(d.main_bar_mm, need_b, s_max_main, d.main_spacing_mm)
+    s_b, Asp_b = provide(d.main_bar_mm, need_b, s_max_main, d.main_spacing_mm, d.top_spacing_mm)
 
     # top steel at B (hogging), only when the frame hogs
     top = None
@@ -261,7 +264,7 @@ def design_staircase(d: StaircaseInput) -> dict:
         ft = flexure(M_hog, d_top, d.fck, d.fyk)
         Asmin_t = as_min(d.fck, d.fyk, d_top)
         need_t = max(ft["As_req"] or 0.0, Asmin_t)
-        s_t, Asp_t = provide(d.top_bar_mm, need_t, s_max_main, d.top_spacing_mm)
+        s_t, Asp_t = provide(d.top_bar_mm, need_t, s_max_main, d.top_spacing_mm, d.main_spacing_mm)
         top = {"M": M_hog, "x": p_hog["x"], "member": p_hog["member"], "d_mm": d_top, **ft,
                "As_min": Asmin_t, "bar": d.top_bar_mm, "spacing": s_t, "As_prov": Asp_t,
                "spacing_ok": s_t <= s_max_main, "s_min": _s_min(d.top_bar_mm), "gap_ok": s_t >= _s_min(d.top_bar_mm) - 1e-6,

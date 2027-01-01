@@ -271,7 +271,7 @@ def _attach_detailing(request: SlabDesignRequest, result: SlabDesignResult) -> N
     g = request.geometry
     common = dict(h=g.thickness, cover=result.summary.clear_cover, fck=parse_fck(request.materials.concrete_grade),
                   fyk=parse_fy(request.materials.steel_grade), support_width_mm=request.support_width_mm,
-                  n_members=request.n_members)
+                  n_members=request.n_members, dist_spacing=request.dist_spacing_mm)
     if slab_type == "one_way":
         bs, ts = result.reinforcement.bottom_steel, result.reinforcement.top_steel
         det = cantilever_slab_detailing(
@@ -289,9 +289,21 @@ def _attach_detailing(request: SlabDesignRequest, result: SlabDesignResult) -> N
         det = slab_panel_detailing(
             slab_type="two_way", lx_mm=g.span_lx * 1000, ly_mm=g.span_ly * 1000,
             bottom_x=bar("x_pos"), bottom_y=bar("y_pos"), top_x=bar("x_neg"), top_y=bar("y_neg"),
+            # a top spacing entered by the designer also applies at the discontinuous edges
+            edge_top={"phi": bar("x_pos")["phi"], "s": float(request.top_spacing_mm)} if request.top_spacing_mm else None,
             x_cont_ends=int(tw.get("short_span_continuous_ends", 0)), y_cont_ends=int(tw.get("long_span_continuous_ends", 0)),
             **common)
     rows = det.pop("report_rows")
+    if slab_type != "one_way":
+        # section 11 states the distribution bars of this schedule
+        sec = next((s for s in result.report if s.title.startswith("11. Distribution Steel")), None)
+        dist, marks = det["distribution"], [r for r in det["schedule"] if "distribution" in r["description"]]
+        if sec is not None:
+            sec.rows = [
+                ReportRow(reference="Basis", calculation="both directions are main reinforcement; distribution bars are needed only under the top bars, to hold them and spread the load", output=""),
+                ReportRow(reference="EC2 \u00a79.3.1.1(2)", calculation="A_s,dist \u2265 0.2 \u00d7 largest A_s,prov of the top bars", output=f"\u2265 {dist['As_req']:.0f} mm\u00b2/m"),
+                ReportRow(reference="Spacing", calculation="set by the designer, used as entered" if dist.get("user") else "chosen by the engine, \u2264 min(3h, 300) mm", output=f"s = {dist['spacing']:.0f} mm"),
+            ] + [ReportRow(reference="Provide", calculation=r["callout"], output=f"{r['n_bars']} Y{r['phi_mm']:.0f} @ {r['spacing_mm']:.0f}") for r in marks]
     result.report.append(ReportSection(title="Detailing and Bar Schedule",
                                        rows=[ReportRow(reference=x["ref"], calculation=x["calc"], output=x["out"]) for x in rows]))
     result.detailing = det
@@ -680,7 +692,7 @@ def _build_two_way_report(inp, res, fck, v_ed_kn, v_rdc, shear_status):
     sec.append({"title": "10. Bar Selection \u2014 Midspan (Bottom) and Continuous Edges (Top)", "rows": bar_rows})
 
     if res.dist_x or res.dist_y:
-        dist_rows = [
+        dist_rows = [   # rewritten by _attach_detailing from the bar schedule
             R("Note", "this engine also computes a third, tertiary steel layer using one-way-slab distribution-steel rules (>=50% of main steel, not less than T8@250). For a genuine two-way slab, X and Y are both primary reinforcement directions -- confirm with your design basis whether a separate distribution layer is actually required here, or whether this section should be disregarded.", ""),
             R("Target \u2014 X", f"0.50 \u00d7 A_s,prov,x = 0.50 \u00d7 {res.main_x.As_provided_mm2_per_m:.0f}" if res.main_x else "-", f"{res.dist_target_x:.0f} mm\u00b2/m"),
             R("Target \u2014 Y", f"0.50 \u00d7 A_s,prov,y = 0.50 \u00d7 {res.main_y.As_provided_mm2_per_m:.0f}" if res.main_y else "-", f"{res.dist_target_y:.0f} mm\u00b2/m"),
@@ -690,7 +702,7 @@ def _build_two_way_report(inp, res, fck, v_ed_kn, v_rdc, shear_status):
             dist_rows.append(R("Provided \u2014 X", f"T{res.dist_x.bar_dia_mm} @ {res.dist_x.spacing_mm} mm c/c", f"{res.dist_x.As_provided_mm2_per_m:.0f} mm\u00b2/m"))
         if res.dist_y:
             dist_rows.append(R("Provided \u2014 Y", f"T{res.dist_y.bar_dia_mm} @ {res.dist_y.spacing_mm} mm c/c", f"{res.dist_y.As_provided_mm2_per_m:.0f} mm\u00b2/m"))
-        sec.append({"title": "11. Distribution Steel (Tertiary Layer)", "rows": dist_rows})
+        sec.append({"title": "11. Distribution Steel", "rows": dist_rows})
 
     branch = "A (\u03c1 \u2264 \u03c1\u2080, lightly reinforced)" if res.rho <= res.rho_0 else "B (\u03c1 > \u03c1\u2080, heavily reinforced)"
     deflection_rows = [

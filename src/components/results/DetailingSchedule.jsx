@@ -8,7 +8,7 @@
 // in designs saved before it existed: those parts are then left out).
 import React, { useContext } from "react";
 import { FiDownload } from "react-icons/fi";
-import BarShape from "./BarShape";
+import BendingSchedule from "./BendingSchedule";
 import TypicalDetails from "./TypicalDetails";
 import { InFullDocument } from "./fullDocumentContext";
 import { downloadCsv } from "../../utils/exportCsv";
@@ -28,13 +28,13 @@ function Card({ title, children, part, keep = false }) {
   );
 }
 
-function Table({ head, rows, tight = false }) {
-  const px = tight ? "px-1.5 print:px-1" : "px-3";   // tight: the schedule has to fit an A4 page
+function Table({ head, rows }) {
+  const px = "px-3";
   return (
     <div className="overflow-x-auto rounded-lg border border-[#e2e8f0] dark:border-[#334155]">
-      <table className={`w-full text-left text-[12px] ${tight ? "print:text-[9px]" : ""}`}>
+      <table className="w-full text-left text-[12px]">
         <thead>
-          <tr className={`bg-[#f8fafc] dark:bg-[#0b0f19] text-[10px] ${tight ? "print:text-[8px]" : ""} uppercase tracking-wide text-[#94a3b8]`}>
+          <tr className="bg-[#f8fafc] dark:bg-[#0b0f19] text-[10px] uppercase tracking-wide text-[#94a3b8]">
             {head.map((h, i) => <th key={i} className={`${px} py-2 font-semibold`}>{h}</th>)}
           </tr>
         </thead>
@@ -90,8 +90,8 @@ const csvBlocks = (det) => {
   const pv = det.provisions;
   return [
     { title: "Bar schedule", rows: [
-      ["Mark", "Location", "Callout", "Size", "No. per member", "Members", "Shape code", "A", "B", "C", "D", "Length (m)", "Total length (m)", "Mass (kg)"],
-      ...det.schedule.map((b) => [b.mark, b.description, b.callout, b.type_size, b.n_bars, b.n_members, b.shape_code, ...["A", "B", "C", "D"].map((k) => b.dims_mm[k] ?? ""), b.length_m, b.total_length_m, b.mass_kg]),
+      ["Mark", "Location", "Callout", "Size", "No. per member", "Members", "Shape code", "A", "B", "C", "D", "E", "Length (m)", "Total length (m)", "Mass (kg)"],
+      ...det.schedule.map((b) => [b.mark, b.description, b.callout, b.type_size, b.n_bars, b.n_members, b.shape_code, ...["A", "B", "C", "D", "E"].map((k) => b.dims_mm[k] ?? ""), b.length_m, b.total_length_m, b.mass_kg]),
     ] },
     { title: "Totals", rows: [["Size", "Mass (kg)", "12 m pieces"], ...det.summary.by_diameter.map((e) => [e.type_size, e.mass_kg, e.pieces_12m]), ["All", det.summary.total_mass_kg, ""]] },
     ...(pv ? [
@@ -106,7 +106,6 @@ export default function DetailingSchedule({ det, report, drawing, children }) {
   const inDoc = useContext(InFullDocument);
   if (!det) return <Card title="Detailing"><p className={`text-sm ${SUB}`}>Run the design again to get the detailing and bar schedule.</p></Card>;
   if (det.not_available) return <Card title="Detailing"><p className={`text-sm ${SUB}`}>{det.not_available}</p></Card>;
-  const dias = det.summary.by_diameter.map((e) => e.type_size);
   const anch = children ? [] : (det.anchorage || []).filter((a) => a.straight_ok !== undefined);
   const pv = det.provisions;
   const n = pv?.counts;
@@ -201,24 +200,11 @@ export default function DetailingSchedule({ det, report, drawing, children }) {
             </div>
           ))}
         </div>
-        <p className={`mt-2 text-xs ${SUB}`}>number - size - bar mark - spacing (mm).</p>
+        <p className={`mt-2 text-xs ${SUB}`}>number, size, bar mark, spacing (mm); B / T = outer bottom / top layer, NB / NT = inner bottom / top layer.</p>
       </Card>
 
       <Card part="schedule" title="Reinforcement Bending / Quantity Schedule">
-        <Table
-          tight
-          head={["Mark", "Location", "Size", "No.", "Members", "Shape (mm)", "Code", "Length (m)", "Total (m)", ...dias.map((d) => `${d} (kg)`)]}
-          rows={[
-            ...det.schedule.map((b) => [
-              b.mark, <span key="loc" className="inline-block w-36 whitespace-normal print:w-24 print:text-[9px] font-sans text-xs leading-snug">{b.description}</span>, b.type_size, b.n_bars, b.n_members,
-              <span key="shape" className="print:[&_svg]:h-auto print:[&_svg]:w-[150px]"><BarShape code={b.shape_code} dims={b.dims_mm} sketch={b.sketch} /></span>, b.shape_code, b.length_m.toFixed(3), b.total_length_m.toFixed(2),
-              ...dias.map((d) => (d === b.type_size ? b.mass_kg.toFixed(2) : "")),
-            ]),
-            ["", "", "", "", "", "", "", "", "TOTAL (kg)", ...det.summary.by_diameter.map((e) => e.mass_kg.toFixed(2))],
-            ["", "", "", "", "", "", "", "", "TOTAL (tonnes)", ...det.summary.by_diameter.map((e) => e.tonnes.toFixed(4))],
-            ["", "", "", "", "", "", "", "", "Pieces (12 m)", ...det.summary.by_diameter.map((e) => `${e.pieces_12m} pcs`)],
-          ]}
-        />
+        <BendingSchedule det={det} report={report} />
         <p className={`mt-2 text-xs ${SUB}`}>Cut length = sum of the shape dimensions (bends not deducted). Total {det.summary.total_mass_kg} kg.</p>
       </Card>
       <ReportSections report={report} match={/Detailing/i} heading="Detailing and bar schedule — calculation" />

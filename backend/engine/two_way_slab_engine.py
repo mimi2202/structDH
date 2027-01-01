@@ -713,15 +713,15 @@ class TwoWaySlabDesigner:
             res.As_target_x_neg = max(res.As_req_x_neg, res.As_min) if res.MEd_x_neg_kN_m_per_m > 0 else 0.0
             res.As_target_y_neg = max(res.As_req_y_neg, res.As_min) if res.MEd_y_neg_kN_m_per_m > 0 else 0.0
 
-            def _arr(target, fixed_s):
+            def _arr(target, fixed_s, other):
                 if fixed_s:   # designer's spacing: kept as entered, the checks below decide
                     return self.arrangement_from_bar_and_spacing(main_bar_guess, int(fixed_s))
-                return self.choose_bar_arrangement(target, candidates_d, candidates_s)
+                return self.choose_bar_arrangement(target, candidates_d, spacing_rules.capped(candidates_s, other))
             bs, ts = self.input.bottom_spacing_mm, self.input.top_spacing_mm
-            res.main_x = _arr(res.As_target_x, bs)
-            res.main_y = _arr(res.As_target_y, bs)
-            res.top_x = _arr(res.As_target_x_neg, ts) if res.As_target_x_neg else None
-            res.top_y = _arr(res.As_target_y_neg, ts) if res.As_target_y_neg else None
+            res.main_x = _arr(res.As_target_x, bs, ts)
+            res.main_y = _arr(res.As_target_y, bs, ts)
+            res.top_x = _arr(res.As_target_x_neg, ts, bs) if res.As_target_x_neg else None
+            res.top_y = _arr(res.As_target_y_neg, ts, bs) if res.As_target_y_neg else None
 
             governing_dia = max(a.bar_dia_mm for a in (res.main_x, res.main_y, res.top_x, res.top_y) if a)
             if governing_dia == main_bar_guess:

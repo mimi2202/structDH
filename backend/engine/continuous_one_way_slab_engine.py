@@ -299,7 +299,8 @@ def _design_As(M_kNm, b, d, fck, fyk, fctm):
     return max(As, As_min), As_min, k, z
 
 
-def _choose_bar(As_req, bar_diameters, spacing=None):
+def _choose_bar(As_req, bar_diameters, spacing=None, other=None):
+    """other = the designer's spacing in the other face: an engine-chosen spacing is never wider."""
     if spacing:   # designer's spacing: used as entered, the check decides PASS/FAIL
         dia = bar_diameters[0] if bar_diameters else 12
         return BarChoice(dia, int(spacing), math.pi * dia ** 2 / 4.0 * 1000.0 / spacing)
@@ -308,7 +309,7 @@ def _choose_bar(As_req, bar_diameters, spacing=None):
     # whatever the smallest available diameter is.
     for dia in bar_diameters:
         area = math.pi * dia ** 2 / 4.0
-        feas = [(s, area * 1000.0 / s) for s in BAR_SPACINGS if area * 1000.0 / s >= As_req]
+        feas = [(s, area * 1000.0 / s) for s in spacing_rules.capped(BAR_SPACINGS, other) if area * 1000.0 / s >= As_req]
         if feas:
             s, ap = max(feas, key=lambda t: t[0])
             return BarChoice(dia, s, ap)
@@ -401,7 +402,7 @@ def design_continuous_slab(inp: ContinuousInput) -> ContinuousResult:
         spans = []
         for i in range(n_spans):
             As_req, As_min, k_span, z_span = _design_As(span_gov_M[i] / 1e6, b, d, fck, fyk, fctm)
-            bar = _choose_bar(As_req, inp.bar_diameters, inp.bottom_spacing_mm)
+            bar = _choose_bar(As_req, inp.bar_diameters, inp.bottom_spacing_mm, inp.top_spacing_mm)
             sp_ok, _ = spacing_rules.check(inp.bottom_spacing_mm, inp.thickness_mm, bar.bar_dia)
             st = "PASS" if bar and bar.As_prov >= As_req and sp_ok else "FAIL"
             spans.append(SpanResult(i + 1, inp.span_lengths_m[i], max(span_gov_M[i] / 1e6, 0.0),
@@ -414,7 +415,7 @@ def design_continuous_slab(inp: ContinuousInput) -> ContinuousResult:
             shear_reduced_kN = max(shear_face_kN - w_ed * (d / 1000.0), 0.0)
             pos = "Start" if n == 0 else ("End" if n == n_spans else f"Interior {n}")
             As_req, As_min, k_sup, z_sup = _design_As(hog_kNm, b, d, fck, fyk, fctm)
-            bar = _choose_bar(As_req, inp.bar_diameters, inp.top_spacing_mm)
+            bar = _choose_bar(As_req, inp.bar_diameters, inp.top_spacing_mm, inp.bottom_spacing_mm)
             sp_ok, _ = spacing_rules.check(inp.top_spacing_mm, inp.thickness_mm, bar.bar_dia)
             st = "PASS" if (hog_kNm == 0 or (bar and bar.As_prov >= As_req and sp_ok)) else "FAIL"
             supports.append(SupportResult(n, pos, hog_kNm, shear_face_kN, shear_reduced_kN,

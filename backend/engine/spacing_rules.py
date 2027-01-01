@@ -9,7 +9,15 @@ used as entered (never changed by the engine) and checked:
 If the spacing does not carry the moment, or breaks either limit, the design
 fails and says so (the same rule as a bar size chosen by the designer).
 """
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
+
+
+def capped(candidates: Iterable[float], other: Optional[float]) -> List[float]:
+    """Spacings the engine may pick from when the designer gave a spacing for
+    the other face only: never wider than that one, closer where the moment
+    needs it. `other` None -> the candidates unchanged."""
+    c = list(candidates)
+    return c if not other or other >= max(c) else sorted({s for s in c if s < other} | {int(other)})
 
 
 def s_max_main(h_mm: float) -> float:

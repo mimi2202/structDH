@@ -129,6 +129,7 @@ const DEFAULTS = {
   autoSpacing: true, // engine chooses the main-bar spacing; off -> bottomSpacing / topSpacing used as entered
   bottomSpacing: "",
   topSpacing: "",
+  distSpacing: "",
   concreteGrade: "C30/37",
   steelGrade: "B500",
   unitWeightConcrete: "25",
@@ -325,6 +326,7 @@ const StructuralInput = () => {
                     fields={[
                       { key: "b", label: twoWay ? "Bottom bar spacing (midspan, both directions)" : "Bottom bar spacing (span)", value: formData.bottomSpacing ?? "", onChange: (v) => set({ bottomSpacing: v }) },
                       { key: "t", label: twoWay ? "Top bar spacing (continuous edges)" : "Top bar spacing (over supports)", value: formData.topSpacing ?? "", onChange: (v) => set({ topSpacing: v }) },
+                      { key: "d", label: "Distribution bar spacing", value: formData.distSpacing ?? "", onChange: (v) => set({ distSpacing: v }) },
                     ]}
                     renderField={(f) => <Field label={f.label} unit="mm" value={f.value} onChange={f.onChange} step="25" />}
                   />

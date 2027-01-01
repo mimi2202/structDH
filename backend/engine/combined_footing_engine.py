@@ -459,7 +459,7 @@ def _effective_depths(d: CombinedPadInput) -> Tuple[float, float]:
 
 
 def _flexural_design(d: CombinedPadInput, M_kNm: float, b_mm: float, d_eff_mm: float,
-                     label: str, fixed_spacing: Optional[float] = None) -> FlexuralResult:
+                     label: str, fixed_spacing: Optional[float] = None, other_spacing: Optional[float] = None) -> FlexuralResult:
     M_Nmm = abs(M_kNm) * 1_000_000
     K = M_Nmm / (b_mm * d_eff_mm ** 2 * d.fck) if (b_mm and d_eff_mm) else 0.0
 
@@ -485,6 +485,8 @@ def _flexural_design(d: CombinedPadInput, M_kNm: float, b_mm: float, d_eff_mm: f
         spacing_adopted = min(math.floor(spacing_raw / 25) * 25, 200)
         if spacing_adopted < 75:
             spacing_adopted = 75
+        if other_spacing:         # one face set by the designer: the other is never wider
+            spacing_adopted = min(spacing_adopted, other_spacing)
     As_prov = Abar * 1000 / spacing_adopted
     sp_ok, sp_note = spacing_rules.check(fixed_spacing, d.footing_depth_mm, d.bar_dia_mm)
 
@@ -643,10 +645,10 @@ def design_combined_footing(d: CombinedPadInput) -> CombinedFootingResult:
     d_long, d_trans = _effective_depths(d)
 
     b_long = d.footing_width_m * 1000
-    long_flex = _flexural_design(d, an["M_sag"], b_long, d_long, "longitudinal, bottom (sagging)", d.bottom_spacing_mm)
-    long_top_flex = _flexural_design(d, an["M_hog"], b_long, d_long, "longitudinal, top (hogging)", d.top_spacing_mm)
+    long_flex = _flexural_design(d, an["M_sag"], b_long, d_long, "longitudinal, bottom (sagging)", d.bottom_spacing_mm, d.top_spacing_mm)
+    long_top_flex = _flexural_design(d, an["M_hog"], b_long, d_long, "longitudinal, top (hogging)", d.top_spacing_mm, d.bottom_spacing_mm)
     M_trans, projection_y = _transverse_moment_design(d, qmax)
-    trans_flex = _flexural_design(d, M_trans, 1000, d_trans, "transverse direction per metre width", d.bottom_spacing_mm)
+    trans_flex = _flexural_design(d, M_trans, 1000, d_trans, "transverse direction per metre width", d.bottom_spacing_mm, d.top_spacing_mm)
 
     rho_bot = long_flex.As_provided / (1000 * d_long)
     rho_top = long_top_flex.As_provided / (1000 * d_long)

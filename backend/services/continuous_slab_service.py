@@ -211,6 +211,7 @@ def _calculate_continuous_slab(request: ContinuousSlabRequest) -> ContinuousSlab
         end_fixed=[_enum(request.start_support) == "fixed", _enum(request.end_support) == "fixed"],
         fck=float(res.fck), fyk=float(res.fyk),
         slab_width_mm=request.slab_width_mm, support_width_mm=request.support_width_mm, n_members=request.n_members,
+        dist_spacing=request.dist_spacing_mm,
     )
     if det["status"] != "OK":
         det["warnings"].append("Bottom bars at a simple end support need more anchorage than the support gives: see the anchorage rows.")

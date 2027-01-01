@@ -114,6 +114,7 @@ export const slabAPI = {
       // main-bar spacing: null = the engine chooses; a number is used as entered
       bottom_spacing_mm: spacingValue(formData.autoSpacing, formData.bottomSpacing),
       top_spacing_mm: spacingValue(formData.autoSpacing, formData.topSpacing),
+      dist_spacing_mm: spacingValue(formData.autoSpacing, formData.distSpacing),
       use_ai: false,
       region: "UK", // cost-rate table only (cost is not shown)
       building_use: formData.buildingUse || "office",
@@ -357,6 +358,7 @@ export const continuousSlabAPI = {
       // main-bar spacing: null = the engine chooses; a number is used as entered
       bottom_spacing_mm: spacingValue(form.autoSpacing, form.bottomSpacing),
       top_spacing_mm: spacingValue(form.autoSpacing, form.topSpacing),
+      dist_spacing_mm: spacingValue(form.autoSpacing, form.distSpacing),
       cover_tolerance: parseFloat(form.coverTolerance) || 5,
       // detailing / bar schedule: slab width across the spans (1000 = per metre strip)
       slab_width_mm: parseFloat(form.slabWidth) || 1000,

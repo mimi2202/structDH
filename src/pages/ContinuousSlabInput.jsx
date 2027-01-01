@@ -56,6 +56,7 @@ const DEFAULTS = {
   autoSpacing: true, // engine chooses the main-bar spacing; off -> bottomSpacing / topSpacing used as entered
   bottomSpacing: "",
   topSpacing: "",
+  distSpacing: "",
   designCode: "EC2",
   occupancy: "",
   exposureClass: "XC3",
@@ -244,6 +245,7 @@ export default function ContinuousSlabInput() {
                   fields={[
                     { key: "b", label: "Bottom bar spacing (spans)", value: form.bottomSpacing ?? "", onChange: (v) => set({ bottomSpacing: v }) },
                     { key: "t", label: "Top bar spacing (over supports)", value: form.topSpacing ?? "", onChange: (v) => set({ topSpacing: v }) },
+                    { key: "d", label: "Distribution bar spacing", value: form.distSpacing ?? "", onChange: (v) => set({ distSpacing: v }) },
                   ]}
                   renderField={(f) => (
                     <>

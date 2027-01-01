@@ -111,6 +111,7 @@ class SlabDesignRequest(BaseModel):
     # chooses it. Checked against EC2 9.3.1.1(3) and 8.2 (engine/spacing_rules.py).
     bottom_spacing_mm: Optional[int] = Field(None, ge=50, le=400)
     top_spacing_mm: Optional[int] = Field(None, ge=50, le=400)
+    dist_spacing_mm: Optional[int] = Field(None, ge=50, le=400)   # distribution bars (None -> engine)
     thickness_options: Optional[List[float]] = Field(None, description="Alternative thicknesses to try in mm")
     use_ai: bool = Field(False, description="Enable AI recommendation")
     region: str = Field("UK", description="Region for cost rates")
@@ -308,6 +309,7 @@ class ContinuousSlabRequest(BaseModel):
     # chooses it. Checked against EC2 9.3.1.1(3) and 8.2 (engine/spacing_rules.py).
     bottom_spacing_mm: Optional[int] = Field(None, ge=50, le=400)
     top_spacing_mm: Optional[int] = Field(None, ge=50, le=400)
+    dist_spacing_mm: Optional[int] = Field(None, ge=50, le=400)   # distribution bars (None -> engine)
     region: str = Field("UK")
     occupancy: Optional[str] = None   # sets psi_2 for the crack check; None = not stated (psi_2 = 0.6 assumed)
     design_basis: SlabDesignBasis = SlabDesignBasis()

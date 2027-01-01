@@ -164,7 +164,9 @@ def _fctm(fck: float) -> float:
     return 0.30 * fck ** (2 / 3) if fck <= 50 else 2.12 * math.log(1 + (fck + 8) / 10)
 
 
-def _choose_bar(As_req: float, bar_diameters: List[int], spacing: Optional[float] = None) -> BarChoice:
+def _choose_bar(As_req: float, bar_diameters: List[int], spacing: Optional[float] = None,
+                other: Optional[float] = None) -> BarChoice:
+    """other = the designer's spacing in the other face: an engine-chosen spacing is never wider."""
     if spacing:   # designer's spacing: used as entered, the check decides PASS/FAIL
         dia = bar_diameters[0] if bar_diameters else 12
         return BarChoice(dia, int(spacing), math.pi * dia ** 2 / 4.0 * 1000.0 / spacing)
@@ -174,7 +176,7 @@ def _choose_bar(As_req: float, bar_diameters: List[int], spacing: Optional[float
     # user's choice with whatever the smallest available diameter is.
     for dia in bar_diameters:
         area = math.pi * dia ** 2 / 4.0
-        feasible = [(s, area * 1000.0 / s) for s in BAR_SPACINGS if area * 1000.0 / s >= As_req]
+        feasible = [(s, area * 1000.0 / s) for s in spacing_rules.capped(BAR_SPACINGS, other) if area * 1000.0 / s >= As_req]
         if feasible:
             s, ap = max(feasible, key=lambda t: t[0])   # widest spacing that still satisfies As_req
             return BarChoice(dia, s, ap)
@@ -234,8 +236,8 @@ def design_one_way_slab(inp: OneWayInput) -> OneWayResult:
     for _ in range(3):
         sf = _design_face(M_sag, b, d, fck, fyk, fctm)
         pf = _design_face(M_hog, b, d, fck, fyk, fctm)
-        sf.bar = _choose_bar(sf.As_req, inp.bar_diameters, inp.bottom_spacing_mm)
-        pf.bar = _choose_bar(pf.As_req, inp.bar_diameters, inp.top_spacing_mm)
+        sf.bar = _choose_bar(sf.As_req, inp.bar_diameters, inp.bottom_spacing_mm, inp.top_spacing_mm)
+        pf.bar = _choose_bar(pf.As_req, inp.bar_diameters, inp.top_spacing_mm, inp.bottom_spacing_mm)
         gov_dia = sf.bar.bar_dia   # span (bottom) bar governs the effective depth
         if gov_dia == bar_dia:
             break

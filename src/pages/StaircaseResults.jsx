@@ -8,6 +8,7 @@ import { buildCoverHtml } from "../utils/reportCover";
 import ReportSections from "../components/ReportSections";
 import FullDocument from "../components/results/FullDocument";
 import DetailingSchedule from "../components/results/DetailingSchedule";
+import StairDetailDrawing from "../components/results/StairDetailDrawing";
 import DesignTopBar from "../components/results/DesignTopBar";
 import { DIAGRAM, momentColor } from "../components/results/diagramTheme";
 
@@ -408,11 +409,8 @@ function DetailingTab({ r }) {
   return (
     <DetailingSchedule det={det} report={r.report} drawing={(
       <>
-        <StairSection r={r} />
-        <p className={`mt-2 text-xs ${SUB}`}>
-          Schematic, to scale. Solid = bottom bars, dashed = top bars. The landing top bar (02) crosses at the knee into the flight soffit,
-          {` ${f2(det.x_cross_mm, 0)} mm past B ((h − 2c)/tan θ).`}
-        </p>
+        <StairDetailDrawing r={r} />
+        <p className={`mt-2 text-xs ${SUB}`}>{`The landing top bar (02) crosses at the knee into the flight soffit, ${f2(det.x_cross_mm, 0)} mm past B ((h − 2c)/tan θ).`}</p>
       </>
     )}>
         <Panel title="Anchorage (EC2 8.4, 9.2.1.4)">
@@ -428,56 +426,3 @@ function DetailingTab({ r }) {
   );
 }
 
-function StairSection({ r }) {
-  const det = r.detailing, g = r.geometry;
-  const L1 = g.flight_span_m * 1000, L2 = g.landing_m * 1000, Hf = g.rise_m * 1000;
-  const h = g.thickness_mm, c = g.cover_mm, t = det.support_width_mm;
-  const th = Math.atan2(Hf, L1), co = Math.cos(th), si = Math.sin(th);
-  const dims = Object.fromEntries(det.schedule.map((b) => [b.mark, b.dims_mm]));
-  const xAt = (off, yv) => L1 * (1 - (yv + off / co) / Hf);   // x where the line `off` below the flight top reaches level yv
-  const down = (p, L) => [p[0] + L * co, p[1] - L * si];
-  const up = (p, L) => [p[0] - L * co, p[1] + L * si];
-  const xC = L1 + L2, xEnd = xC + t / 2 - c;
-  const slabL = Math.max(dims["01"].A, dims["04"].A) + 150;
-  const outline = [[-slabL, Hf], [0, Hf], [L1, 0], [xC + t / 2, 0], [xC + t / 2, -h - 300], [xC - t / 2, -h - 300], [xC - t / 2, -h],
-    [xAt(h, -h), -h], [xAt(h, Hf - h), Hf - h], [-slabL, Hf - h]];
-  const yA = Hf - h + c;
-  const p01 = [xAt(h - c, yA), yA], q01 = [xAt(h - c, -h + c), -h + c];
-  const b01 = [[p01[0] - dims["01"].A, yA], p01, q01, [xEnd, -h + c], [xEnd, -h + c + dims["01"].D]];
-  const p02 = [xAt(h - c, -c), -c];
-  const b02 = [up(p02, dims["02"].A), p02, [xEnd, -c], [xEnd, -c - dims["02"].C]];
-  const p03 = [xAt(c, -c), -c];
-  const b03 = [up(p03, dims["03"].A), p03, [p03[0] + dims["03"].B, -c]];
-  const p04 = [xAt(c, Hf - c), Hf - c];
-  const b04 = [[p04[0] - dims["04"].A, Hf - c], p04, down(p04, dims["04"].B)];
-  const all = [...outline, ...b01, ...b02, ...b03, ...b04];
-  const minX = Math.min(...all.map((p) => p[0])) - 150, maxX = Math.max(...all.map((p) => p[0])) + 250;
-  const minY = Math.min(...all.map((p) => p[1])) - 250, maxY = Math.max(...all.map((p) => p[1])) + 250;
-  const P = (pts) => pts.map(([x, y]) => `${x},${-y}`).join(" ");
-  const lab = (pts, i, text, dy) => {
-    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-    return <text x={(x1 + x2) / 2} y={-(y1 + y2) / 2 + dy} fontSize="90" textAnchor="middle" fill="#dc2626">{text}</text>;
-  };
-  const steps = [];
-  for (let i = 0; i < g.n_treads; i++) {
-    const x = L1 - (g.n_treads - i) * g.going_mm, y = Hf - (i + 1) * g.riser_mm;
-    if (x >= 0) steps.push(`M${x},${-(y + g.riser_mm)} L${x},${-y} L${x + g.going_mm},${-y}`);
-  }
-  const axis = "fill-[#0A2F44] dark:fill-[#66a4c2]";
-  return (
-    <svg viewBox={`${minX} ${-maxY} ${maxX - minX} ${maxY - minY}`} className="w-full h-auto max-h-[420px]">
-      <polygon points={P(outline)} fill="#e2e8f0" stroke="#64748b" strokeWidth="8" />
-      <path d={steps.join(" ")} fill="none" stroke="#94a3b8" strokeWidth="6" />
-      <polyline points={P(b01)} fill="none" stroke="#dc2626" strokeWidth="14" />
-      <polyline points={P(b02)} fill="none" stroke="#dc2626" strokeWidth="14" strokeDasharray="60 30" />
-      <polyline points={P(b03)} fill="none" stroke="#b91c1c" strokeWidth="14" strokeDasharray="60 30" />
-      <polyline points={P(b04)} fill="none" stroke="#b91c1c" strokeWidth="14" strokeDasharray="60 30" />
-      {lab(b01, 1, "01", 170)}{lab(b02, 1, "02", -50)}{lab(b03, 0, "03", -70)}{lab(b04, 1, "04", -70)}
-      <text x={0} y={-Hf - 80} fontSize="100" textAnchor="middle" className={axis}>A</text>
-      <text x={L1} y={h + 160} fontSize="100" textAnchor="middle" className={axis}>B</text>
-      <text x={xC} y={h + 430} fontSize="100" textAnchor="middle" className={axis}>C</text>
-      <text x={L1 + L2 / 2} y={h / 2 + 30} fontSize="70" textAnchor="middle" fill="#64748b">06 (T&amp;B)</text>
-      <text x={L1 * 0.3} y={-Hf * 0.7 + 330} fontSize="70" textAnchor="middle" fill="#64748b">05 (NB/NT)</text>
-    </svg>
-  );
-}
