@@ -140,7 +140,7 @@ def detail_staircase(inp, res, *, width_mm: float, support_width_mm: float, n_me
         leg3_l = min(max(BOOK_LEG_MM, _up(ext_l + t["d_mm"]), _up(lbd3)), landing_run)
         desc3 = "top at B (designed hogging steel), legs cover the hogging zone + d"
     else:
-        phi3, s3 = phi_d, s_m                       # book: Y10 at the main spacing
+        phi3, s3 = inp.top_bar_mm, inp.top_spacing_mm or s_m      # the designer's top bar and spacing
         leg3_f = leg3_l = BOOK_LEG_MM
         desc3 = "top at B (nominal, no hogging)"
     add("03", phi3, nb(s3), {"A": leg3_f, "B": leg3_l}, desc3, "T", s3,
@@ -148,8 +148,9 @@ def detail_staircase(inp, res, *, width_mm: float, support_width_mm: float, n_me
 
     # 04 (book 08): top bar at A
     leg4_f = _up(0.2 * Ls)
-    add("04", phi_m, nb(s_m), {"A": leg_slab, "B": leg4_f},
-        "top at A: leg into the floor slab, 0.2L down the flight", "T", s_m,
+    leg4_slab = max(BOOK_LEG_MM, _up(_lbd_straight(phi3, c, s3, fyd, fck, gamma_c, fyd)["lbd_mm"]))
+    add("04", phi3, nb(s3), {"A": leg4_slab, "B": leg4_f},       # top bars: the top bar and spacing, as at B
+        "top at A: leg into the floor slab, 0.2L down the flight", "T", s3,
         [["A", 0], ["B", -theta]], "08")
 
     # 05 (book 09): flight distribution, bottom + under the top bars 03 and 04

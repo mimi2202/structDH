@@ -17,7 +17,8 @@ const Box = ({ k, v, className = "" }) => (
 );
 
 export default function BendingSchedule({ det, report }) {
-  const people = reportPeople(report) || {}, rows = reportRows(report), company = getSettings().company?.trim();
+  const people = reportPeople(report) || {}, rows = reportRows(report);
+  const company = getSettings().company?.trim() || "Sphere Design Hub";      // the user's own name from Settings
   const named = (v) => (!v || /not entered/i.test(v) ? "" : v.replace(/^Name:\s*/i, "").split(";")[0]);
   const at = (...refs) => named(rows.find((r) => refs.includes(r.ref.toLowerCase()))?.calc);
   const by = Object.fromEntries(det.summary.by_diameter.map((e) => [e.type_size, e]));
@@ -28,7 +29,7 @@ export default function BendingSchedule({ det, report }) {
     <div className="overflow-x-auto bg-white print:overflow-visible">
       <div className="min-w-[820px] bg-white p-px text-[11.5px] text-black print:min-w-0 print:text-[8.5px]" style={{ fontFamily: "Arial, Helvetica, sans-serif" }}>
         <div className={`${line} px-3 py-3 text-center`}>
-          {company && <div className="text-[17px] font-bold uppercase print:text-[13px]">{company}</div>}
+          <div className="text-[17px] font-bold uppercase print:text-[13px]">{company}</div>
           <div className="mt-1 text-[13px] font-bold print:text-[10px]">REINFORCEMENT BENDING/QUANTITY SCHEDULE</div>
         </div>
         <div className="grid grid-cols-6 pl-px pt-px">
