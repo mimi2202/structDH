@@ -45,7 +45,7 @@ export default function ComposePost() {
   }, [editId])
 
   // Only the user's own saved designs can be published.
-  const myDesigns = useMemo(() => listAllDesigns().filter((d) => !d.owner_id || d.owner_id === user?.id), [user])
+  const myDesigns = useMemo(() => listAllDesigns().filter((d) => !ELEMENTS[d.element]?.drawings && (!d.owner_id || d.owner_id === user?.id)), [user])
   const design = myDesigns.find((d) => `${d.element}:${d.id}` === designKey)
   useEffect(() => {
     if (design && !title && !editId) setTitle(design.name || '')

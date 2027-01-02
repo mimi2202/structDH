@@ -7,7 +7,7 @@
   ],
   "rewrites": [
     {
-      "source": "/(login|signup|forgot-password|dashboard|reports|organisations|structural-input|slab-results|continuous-slab|continuous-slab-results|beam|continuous-beam|beam-results|continuous-beam-results|column-input|column-results|foundation-input|foundation-results|combined-input|combined-results|staircase-design|staircase-results|settings|profile|load-cases|materials|help|new-design|quick-design|saved-designs|external-design|sdh-agent|agent|verify-email|reset-password|community|co-designer|notifications|register|login-2fa|security|change-password|set-password|two-factor|setup-2fa|recovery-codes|account)",
+      "source": "/(login|signup|forgot-password|dashboard|reports|detailing|organisations|structural-input|slab-results|continuous-slab|continuous-slab-results|beam|continuous-beam|beam-results|continuous-beam-results|column-input|column-results|foundation-input|foundation-results|combined-input|combined-results|staircase-design|staircase-results|settings|profile|load-cases|materials|help|new-design|quick-design|saved-designs|external-design|sdh-agent|agent|verify-email|reset-password|community|co-designer|notifications|register|login-2fa|security|change-password|set-password|two-factor|setup-2fa|recovery-codes|account)",
       "destination": "/app"
     },
     {

@@ -7,7 +7,7 @@ import BarShape from "./BarShape";
 import { reportPeople, reportRows } from "../../utils/reportCover";
 import { getSettings } from "../../utils/appSettings";
 
-const ELEMENT = { slab: "Slab", continuous_slab: "Continuous slab", cantilever_slab: "Cantilever slab", beam: "Beam", continuous_beam: "Continuous beam", column: "Column", pad: "Pad footing", combined: "Combined footing", staircase: "Staircase" };
+const ELEMENT = { slab: "Slab", continuous_slab: "Continuous slab", cantilever_slab: "Cantilever slab", beam: "Beam", continuous_beam: "Continuous beam", column: "Column", pad: "Pad footing", combined: "Combined footing", staircase: "Staircase", floor_slab: "Floor slabs" };
 const SIZES = ["Y8", "Y10", "Y12", "Y16", "Y20"];
 const MASS = { Y8: 0.395, Y10: 0.616, Y12: 0.888, Y16: 1.579, Y20: 2.466 };
 const line = "border border-[#4b5563]";

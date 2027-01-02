@@ -73,7 +73,7 @@ export default function ReportsPage() {
   const projectById = Object.fromEntries(projects.map((p) => [p.id, p]))
   const roleIn = Object.fromEntries(workspaces.map((w) => [w.id, w.userRole]))
   // (re-read from storage on every render; `version` bumps a render after changes)
-  const reports = listAllDesigns().filter((d) => (d.project_id
+  const reports = listAllDesigns().filter((d) => !ELEMENTS[d.element]?.drawings && (d.project_id
     ? !!projectById[d.project_id]
     : (!d.owner_id || d.owner_id === user?.id)))
 
@@ -187,7 +187,7 @@ function Register({ reports, projects, projectById, mayReview, onOpen, onDownloa
           <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, project or calc ID" className="pl-9" aria-label="Search reports" />
         </div>
         <Dropdown value={scope} onChange={setScope} options={[{ value: 'all', label: 'All projects' }, { value: QUICK, label: 'Quick designs' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
-        <Dropdown value={element} onChange={setElement} options={[{ value: 'all', label: 'All elements' }, ...Object.entries(ELEMENTS).map(([k, v]) => ({ value: k, label: v.label }))]} />
+        <Dropdown value={element} onChange={setElement} options={[{ value: 'all', label: 'All elements' }, ...Object.entries(ELEMENTS).filter(([, v]) => !v.drawings).map(([k, v]) => ({ value: k, label: v.label }))]} />
         <Dropdown value={result} onChange={setResult} options={[{ value: 'all', label: 'Any result' }, { value: 'PASS', label: 'Pass' }, { value: 'FAIL', label: 'Fail' }]} />
         <Dropdown value={status} onChange={setStatusF} options={[{ value: 'all', label: 'Any status' }, ...Object.entries(STATUS).map(([k, v]) => ({ value: k, label: v.label }))]} />
       </div>

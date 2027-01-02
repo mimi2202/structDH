@@ -74,7 +74,7 @@ export function buildCoverHtml(opts) {
   return `
 <div class="pdf-cover">
   <div class="pc-top">${company ? `${esc(company)} &middot; ` : ""}${esc(PRODUCT)} &middot; Structural Engineering Calculation</div>
-  <h1 class="pc-title">${esc(opts.element)} Design</h1>
+  <h1 class="pc-title">${esc(opts.title || `${opts.element} Design`)}</h1>
   <div class="pc-sub">${esc([opts.member, opts.project, opts.location].filter(Boolean).join(" · "))}</div>
 
   <div class="pc-block">

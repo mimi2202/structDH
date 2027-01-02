@@ -41,6 +41,8 @@ export function Crumbs({ items }) {
   );
 }
 
+export const NotSaved = () => <span className="mr-1 hidden items-center gap-1 rounded border border-amber-300 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 sm:inline-flex dark:border-amber-500/50 dark:text-amber-300" data-unsaved>Not saved</span>;
+
 /* One saved design per row: open on click, bin to delete. */
 export function SavedDesignRows({ designs, onOpen, onDelete, showElement }) {
   return (
@@ -228,7 +230,7 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
         </div>
         <div className="flex items-center gap-1">
           <TopBtn icon={FiFilePlus} label="New" onClick={() => guard(onNew)} />
-          {dirty && <span className="mr-1 hidden items-center gap-1 rounded border border-amber-300 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 sm:inline-flex dark:border-amber-500/50 dark:text-amber-300" data-unsaved>Not saved</span>}
+          {dirty && <NotSaved />}
           <TopBtn icon={FiFolder} label="Open" onClick={showOpen} shortcut="open" hint="Ctrl+O" />
           <TopBtn icon={FiSave} label="Save" onClick={showSave} shortcut="save" hint="Ctrl+S" />
           <div className="relative">
@@ -333,10 +335,10 @@ export default function DesignTopBar({ element, crumbs, onNew, save, onOpened, m
   );
 }
 
-function TopBtn({ icon, label, onClick, shortcut, hint }) {
+export function TopBtn({ icon, label, onClick, shortcut, hint, phone = false }) {
   const Icon = icon;
   return (
-    <button onClick={onClick} data-shortcut={shortcut} title={hint ? `${label} (${hint})` : undefined} className={`hidden sm:flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium ${SUB} ${HOVER}`}>
+    <button onClick={onClick} data-shortcut={shortcut} title={hint ? `${label} (${hint})` : undefined} className={`${phone ? "flex" : "hidden sm:flex"} items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium ${SUB} ${HOVER}`}>
       <Icon size={15} /> {label}
     </button>
   );

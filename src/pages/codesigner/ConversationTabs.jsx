@@ -10,7 +10,7 @@ const ICONS = 88       // room for the list and new-conversation icons
 const ICON_BTN = 'flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-[#64748b] transition hover:bg-[#f1f5f9] hover:text-[#0F172A] dark:text-[#94a3b8] dark:hover:bg-[#334155] dark:hover:text-white'
 const SMALL_BTN = 'flex-shrink-0 rounded p-1 text-[#94a3b8] hover:text-[#0F172A] dark:hover:text-white'
 
-export default function ConversationTabs({ list, activeId, onOpen, onRename, onDelete }) {
+export default function ConversationTabs({ list, activeId, onOpen, onRename, onDelete, noun = 'conversation', plural = `${noun}s`, tour = 'cd-conversations' }) {
   const bar = useRef(null)
   const menu = useRef(null)
   const [room, setRoom] = useState(1)
@@ -43,15 +43,15 @@ export default function ConversationTabs({ list, activeId, onOpen, onRename, onD
   if (!activeId && room === 1) shown = []
   const hidden = all.length - shown.length
 
-  const tab = (on) => `group relative flex h-full min-w-0 max-w-[15rem] flex-1 items-center gap-1 border-r border-[#e2e8f0] px-3 text-sm transition dark:border-[#334155] ${on
+  const tab = (on) => `first:lg:pl-5 group relative flex h-full min-w-0 max-w-[15rem] flex-1 items-center gap-1 border-r border-[#e2e8f0] px-3 text-sm transition dark:border-[#334155] ${on
     ? 'bg-[#f8fafc] font-medium text-[#0F172A] dark:bg-[#111827] dark:text-white' : 'text-[#64748b] hover:bg-[#f8fafc] hover:text-[#0F172A] dark:text-[#94a3b8] dark:hover:bg-[#263244] dark:hover:text-white'}`
   const mark = <span className="absolute inset-x-0 top-0 h-0.5 bg-[#0A2F44] dark:bg-[#66a4c2]" />
 
   return (
-    <div ref={bar} data-tour="cd-conversations" className="flex h-11 flex-shrink-0 items-center border-b border-[#e2e8f0] bg-white dark:border-[#334155] dark:bg-[#1f2937]">
-      <nav aria-label="Conversations" className="flex h-full min-w-0 flex-1">
+    <div ref={bar} data-tour={tour} className="flex h-11 flex-shrink-0 items-center border-b border-[#e2e8f0] bg-white dark:border-[#334155] dark:bg-[#1f2937]">
+      <nav aria-label={`Your ${plural}`} className="flex h-full min-w-0 flex-1">
         {!activeId && (
-          <div className={tab(true)} data-conversation-tab="new">{mark}<span aria-current="page" className="truncate">New conversation</span></div>
+          <div className={tab(true)} data-conversation-tab="new">{mark}<span aria-current="page" className="truncate">New {noun}</span></div>
         )}
         {shown.map((c) => {
           const on = c.id === activeId
@@ -68,7 +68,7 @@ export default function ConversationTabs({ list, activeId, onOpen, onRename, onD
       <div className="flex flex-shrink-0 items-center gap-1 px-2">
         {hidden > 0 && (
           <div ref={menu} className="relative">
-            <button type="button" className={ICON_BTN} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={`All conversations (${all.length})`} title={`All conversations (${all.length})`}><FiList size={16} /></button>
+            <button type="button" className={ICON_BTN} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={`All ${plural} (${all.length})`} title={`All ${plural} (${all.length})`}><FiList size={16} /></button>
             {open && (
               <ul role="menu" className="absolute right-0 top-full z-30 mt-1 max-h-[60vh] w-72 max-w-[80vw] overflow-y-auto rounded-xl border border-[#e2e8f0] bg-white p-1 shadow-xl dark:border-[#334155] dark:bg-[#1f2937]">
                 {all.map((c) => (
@@ -82,7 +82,7 @@ export default function ConversationTabs({ list, activeId, onOpen, onRename, onD
             )}
           </div>
         )}
-        <button type="button" className={ICON_BTN} onClick={() => onOpen(null)} aria-label="New conversation" title="New conversation"><FiPlus size={17} /></button>
+        <button type="button" className={ICON_BTN} onClick={() => onOpen(null)} aria-label={`New ${noun}`} title={`New ${noun}`}><FiPlus size={17} /></button>
       </div>
     </div>
   )

@@ -28,6 +28,7 @@ export const ELEMENTS = {
   column: { label: "Column", route: "/column-results" },
   foundation: { label: "Foundation", route: "/foundation-results" },
   staircase: { label: "Staircase", route: "/staircase-results" },
+  detailing: { label: "Detailing", route: "/detailing", drawings: true },   // drawings and schedules, no calculation report
 };
 
 const changed = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(DESIGN_EVENT)); };

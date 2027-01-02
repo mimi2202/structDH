@@ -20,6 +20,18 @@ const VERSION = "1.0.0";
 /* ---- how to use the inputs that most often raise questions ---- */
 const GUIDES = [
   {
+    q: "Detailing: bars for a whole floor from its general arrangement",
+    a: [
+      "Open Detailing (sidebar) and upload the floor plan as a DXF file, or as a PDF exported from your CAD program. Save a DWG as DXF first. Scans and photos cannot be read yet.",
+      "A building can hold every floor, from the foundation to the roof. Choose several files at once, or press Add floor; a floor with the same layout can be copied from another. Each floor has its own label, drawings and bending schedule. Buildings are the tabs under the page title. They stay in this browser as you work; press Save to keep one in Saved Designs or in a project.",
+      "If a PDF has several pages, the page that looks like a floor plan is opened; pick another from the list above the plan. On busy drawings some panels are missed or read wrongly, so compare them with the drawing, then correct, delete or add panels.",
+      "Moving round a drawing works as in a CAD program: scroll to zoom at the pointer, hold the wheel down (or drag) to move, double-click the wheel to fit it again. On a result drawing, click it first.",
+      "The slab panels found on the plan can be clicked, one by one or with Select all. Give the selected panels a bar size, a short-span spacing and a long-span spacing, then press Run detailing. Check the sizes read from the drawing; select one panel to correct its size, beams, name or edges, and use Add panel for one that was missed.",
+      "You get bottom and top reinforcement plans, two sections and one bending schedule. Bars of the same size, spacing and shape share one bar mark across the floor. Top bars go 0.3 of the span past each support; where a panel is too narrow they lap in the middle of the panel, never on a support.",
+      "It places the bars you chose. It does not calculate moments, so design the panels first. Panels are detailed as rectangles; beams and columns are not detailed here yet.",
+    ],
+  },
+  {
     q: "Co-designer: showing it a drawing, photo or PDF",
     a: [
       "Press + in the message box and choose Upload a file, or paste or drop the file there. It reads PNG, JPG, WEBP, PDF and Word (.docx) files, up to 4 files of 15 MB with one message. Of a long PDF the first 8 pages are read. For CAD files, export the drawing to PDF first.",

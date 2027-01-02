@@ -346,7 +346,7 @@ function Composer({ busy, onSend, usage, compact, handover }) {
     coDesignerApi.targets().then(setTargets).catch(() => setTargets({ organizations: [], projects: [], results: [] }))
   }, [mode, targets])
 
-  const myDesigns = useMemo(() => listAllDesigns().filter((d) => !d.owner_id || d.owner_id === user?.id), [user])
+  const myDesigns = useMemo(() => listAllDesigns().filter((d) => !ELEMENTS[d.element]?.drawings && (!d.owner_id || d.owner_id === user?.id)), [user])
   const attached = myDesigns.find((d) => `${d.element}:${d.id}` === attach)
 
   // two steps: where to work (layer), then which organisation / project / design

@@ -18,7 +18,7 @@ import {
   FiUpload,
   FiDownloadCloud,
   FiUsers,
-  FiCpu,
+  FiLayers, FiCpu,
 } from 'react-icons/fi'
 import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
@@ -66,6 +66,7 @@ const AccountLayout = ({ title, subtitle, children }) => {
     { name: 'Dashboard', icon: FiGrid, path: '/dashboard' },
     { name: 'Organization', icon: FiShield, path: '/organisations', match: /^\/(organisations|workspace\/(?!personal|all)[^/]+(\/(members|team|settings))?$|workspace\/create)/ },
     { name: 'Quick Design', icon: FiEdit3, path: '/quick-design' },
+    { name: 'Detailing', icon: FiLayers, path: '/detailing' },
     { name: 'Co-designer', icon: FiCpu, path: '/co-designer' },
     { name: 'New Project', icon: FiPlus, path: `/workspace/${PERSONAL_WS}/projects/new` },
     { name: 'Projects', icon: FiFolder, path: `/workspace/${ALL_WS}/projects` },

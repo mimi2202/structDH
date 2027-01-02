@@ -437,3 +437,33 @@ export const staircaseAPI = {
     return res.json();
   },
 };
+
+// Floor detailing from a general arrangement (DXF or a PDF exported from CAD).
+export const detailingAPI = {
+  // layers: names to read the panels from; null = let the reader choose
+  readGa: async (file, layers = null, page = null) => {
+    const body = new FormData();
+    body.append("file", file);
+    if (layers) body.append("layers", JSON.stringify(layers));
+    if (page != null) body.append("page", page);
+    return detailingCall("/api/detailing/read", { method: "POST", body }, "The drawing could not be read.");
+  },
+  detailFloor: (payload, signal) => detailingCall("/api/detailing/floor/sync", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal,
+  }, "Detailing failed."),
+};
+
+async function detailingCall(path, options, fallback) {
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, options);
+  } catch (e) {
+    if (e.name === "AbortError") throw e;
+    throw new Error(ENGINE_UNREACHABLE, { cause: e });
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(res.status === 404 ? "The design server does not have the detailing service yet. It needs updating." : extractErrorMessage(err, fallback).replace(/^body: /, ""));
+  }
+  return res.json();
+}

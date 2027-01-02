@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers import slab, rates
+from routers import slab, rates, detailing
 from routers import beam
 from routers import continuous_beam
 from routers import continuous_slab
@@ -34,6 +34,7 @@ app.include_router(continuous_slab.router, prefix="/api/continuous-slab")
 app.include_router(column.router)
 app.include_router(foundation.router, prefix="/api/foundation")
 app.include_router(staircase.router, prefix="/api/staircase")
+app.include_router(detailing.router, prefix="/api/detailing")
 
 @app.get("/")
 async def root():

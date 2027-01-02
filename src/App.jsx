@@ -26,6 +26,7 @@ import QuickDesignHome from './pages/quick/QuickDesignHome';
 import ProjectDesignHub from './pages/project/ProjectDesignHub';
 import ProjectPage from './pages/project/ProjectPage';
 import ReportsPage from './pages/reports/ReportsPage';
+import DetailingPage from './pages/detailing/DetailingPage';
 import ShortcutLayer from './components/ShortcutLayer';
 import VisitTracker from './components/VisitTracker';
 // pages/Projects.jsx (old card grid) kept on disk, unrouted.
@@ -141,6 +142,12 @@ function App() {
                     <Route path="/community/moderation" element={
                       <ProtectedRoute>
                         <ModerationPage />
+                      </ProtectedRoute>
+                    } />
+
+                    <Route path="/detailing" element={
+                      <ProtectedRoute>
+                        <DetailingPage />
                       </ProtectedRoute>
                     } />
 

@@ -88,7 +88,7 @@ export default function SavedDesignsPage() {
                         <td className="px-4 py-2.5">
                           <div className="flex justify-end gap-1.5">
                             <Btn size="sm" onClick={async () => { const e = await openDesign(navigate, d); if (e) setMsg(e) }}><FiExternalLink /> Open</Btn>
-                            {owns(d) && <Btn size="sm" title="Publish to the Community" onClick={() => navigate(`/community/new?kind=design&design=${encodeURIComponent(`${d.element}:${d.id}`)}`)}><FiShare2 /> Share</Btn>}
+                            {owns(d) && !ELEMENTS[d.element]?.drawings && <Btn size="sm" title="Publish to the Community" onClick={() => navigate(`/community/new?kind=design&design=${encodeURIComponent(`${d.element}:${d.id}`)}`)}><FiShare2 /> Share</Btn>}
                             {mine(d) && <Btn size="sm" variant="dangerOutline" aria-label="Delete design" onClick={() => setDeleting(d)}><FiTrash2 /></Btn>}
                           </div>
                         </td>
